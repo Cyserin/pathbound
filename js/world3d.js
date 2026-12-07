@@ -14,6 +14,7 @@ let cameraDist = 8;
 let targetCameraDist = 8;
 let forwardVelocity = 0;
 let strafeVelocity = 0;
+let battleCooldownUntil = 0;
 
 window.touchMoveVector = window.touchMoveVector || { x: 0, y: 0 };
 
@@ -338,16 +339,26 @@ function setupEventListeners() {
 
   const jumpBtn = document.getElementById("btn-touch-jump");
   if (jumpBtn) {
-    jumpBtn.addEventListener("click", () => checkInteractions());
+    jumpBtn.addEventListener("click", () => checkInteractions(true));
   }
 
   const interactBtn = document.getElementById("btn-touch-interact");
   if (interactBtn) {
     interactBtn.addEventListener("click", () => {
       window.triggeredInteract = true;
-      checkInteractions();
+      checkInteractions(true);
     });
   }
+}
+
+function triggerEncounter(label) {
+  if (typeof window.startWildBattle !== "function") {
+    console.warn("startWildBattle is not loaded yet.");
+    return;
+  }
+  battleCooldownUntil = Date.now() + 2500;
+  clearMovementInputs();
+  window.startWildBattle(label);
 }
 
 function updatePlayer() {
@@ -425,28 +436,34 @@ function updatePlayer() {
   camera.position.set(camX, playerMesh.position.y + 0.8 + vertDist, camZ);
   camera.lookAt(playerMesh.position.x, playerMesh.position.y + 0.8, playerMesh.position.z);
 
-  checkInteractions();
+  checkInteractions(false);
 }
 
-function checkInteractions() {
+function checkInteractions(manualTrigger = false) {
   if (!playerMesh) return;
+  const modalOpen = Boolean(document.querySelector(".modal:not(.hidden)"));
+  if (modalOpen) return;
+
   let nearInteractable = false;
   const interactBtn = document.getElementById("btn-touch-interact");
+  const now = Date.now();
 
-  interactiveObjects.forEach(obj => {
+  for (const obj of interactiveObjects) {
     const dist = playerMesh.position.distanceTo(obj.position);
-    if (dist < 2.5) {
+    if (dist < 2.3) {
       nearInteractable = true;
       if (interactBtn) interactBtn.classList.remove("hidden");
-      if (keysPressed["f"] || window.triggeredInteract) {
+
+      const steppedIntoWildZone = dist < 1.85 && now > battleCooldownUntil;
+      const pressedInteract = keysPressed["f"] || window.triggeredInteract || manualTrigger;
+
+      if (steppedIntoWildZone || pressedInteract) {
         window.triggeredInteract = false;
-        clearMovementInputs();
-        if (typeof startWildBattle === "function") {
-          startWildBattle(obj.userData.label);
-        }
+        triggerEncounter(obj.userData.label);
+        break;
       }
     }
-  });
+  }
 
   if (!nearInteractable && interactBtn) {
     interactBtn.classList.add("hidden");
