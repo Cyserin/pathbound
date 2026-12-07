@@ -90,6 +90,21 @@ function triggerCombatAnimation(targetEl, animClass, popupText, popupType) {
   }
 }
 
+function bindRunButtonIfPresent() {
+  const runBtn =
+    document.getElementById("btn-run-battle") ||
+    document.getElementById("btn-flee-battle") ||
+    document.querySelector("#modal-battle [data-action='run'], #modal-battle [data-action='flee']");
+  if (runBtn && !runBtn.dataset.boundRun) {
+    runBtn.dataset.boundRun = "1";
+    runBtn.addEventListener("click", e => {
+      e.preventDefault();
+      e.stopPropagation();
+      window.fleeBattle();
+    });
+  }
+}
+
 window.startWildBattle = function(zoneLabel) {
   clearAiTimer();
   const acc = typeof window.getActiveAccount === "function" ? window.getActiveAccount() : null;
@@ -124,6 +139,7 @@ window.startWildBattle = function(zoneLabel) {
   const modalEl = document.getElementById("modal-battle");
   if (modalEl) modalEl.classList.remove("hidden");
 
+  bindRunButtonIfPresent();
   renderBattleModal();
   scheduleAutonomousTurn();
 };
@@ -204,6 +220,7 @@ function renderBattleModal() {
       <button class="btn-action" ${disabledAttr} onclick="playerBattleAction('heal', false)">💚 Pet Heal (15 Coins)</button>
       <button class="btn-action" ${disabledAttr} onclick="playerBattleAction('shield', false)">🛡️ Guard (10 Coins)</button>
       <button class="btn-small" ${disabledAttr} onclick="playerBattleAction('capture', false)">🔮 Capture</button>
+      <button class="btn-small" ${disabledAttr} onclick="fleeBattle()">🏃 Run</button>
       <button class="btn-small" onclick="toggleAutoAi()">🤖 Auto AI: ${autoAiEnabled ? "ON" : "OFF"}</button>
     `;
   }
@@ -360,6 +377,9 @@ window.playerBattleAction = function(type, isAi = false) {
 
 function finishBattleAfterDelay(won) {
   clearAiTimer();
+  if (typeof window.setBattleCooldown === "function") {
+    window.setBattleCooldown(3500);
+  }
   setTimeout(() => {
     const modalEl = document.getElementById("modal-battle");
     if (modalEl) modalEl.classList.add("hidden");
@@ -373,6 +393,9 @@ function finishBattleAfterDelay(won) {
 window.fleeBattle = function() {
   clearAiTimer();
   activeBattle = null;
+  if (typeof window.setBattleCooldown === "function") {
+    window.setBattleCooldown(3500);
+  }
   const modalEl = document.getElementById("modal-battle");
   if (modalEl) modalEl.classList.add("hidden");
 };
