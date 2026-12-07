@@ -4,11 +4,29 @@ let activeBattle = null;
 let autoAiEnabled = true;
 let aiTurnTimer = null;
 
+const CAPTURE_HP_THRESHOLD = 0.5; // Wild pet must be at or below 50% HP to capture
+
 function clearAiTimer() {
   if (aiTurnTimer) {
     clearTimeout(aiTurnTimer);
     aiTurnTimer = null;
   }
+}
+
+function ensureCaptureInventory(acc) {
+  if (!Array.isArray(acc.seenCreatures)) {
+    acc.seenCreatures = [];
+  }
+  if (typeof acc.captureOrbs !== "number") {
+    acc.captureOrbs = 3;
+  }
+}
+
+function isUnseenCreature(acc, creatureName) {
+  ensureCaptureInventory(acc);
+  const seen = acc.seenCreatures.includes(creatureName);
+  const owned = Array.isArray(acc.pets) && acc.pets.some(p => p.name === creatureName);
+  return !seen && !owned;
 }
 
 function safeArtHtml(art, label) {
@@ -91,18 +109,20 @@ function triggerCombatAnimation(targetEl, animClass, popupText, popupType) {
 }
 
 function bindRunButtonIfPresent() {
-  const runBtn =
-    document.getElementById("btn-run-battle") ||
-    document.getElementById("btn-flee-battle") ||
-    document.querySelector("#modal-battle [data-action='run'], #modal-battle [data-action='flee']");
-  if (runBtn && !runBtn.dataset.boundRun) {
-    runBtn.dataset.boundRun = "1";
-    runBtn.addEventListener("click", e => {
-      e.preventDefault();
-      e.stopPropagation();
-      window.fleeBattle();
-    });
-  }
+  const modal = document.getElementById("modal-battle");
+  if (!modal) return;
+  const candidates = modal.querySelectorAll("button");
+  candidates.forEach(btn => {
+    const txt = (btn.textContent || "").trim().toLowerCase();
+    if ((txt === "run" || txt === "🏃 run" || txt === "flee") && !btn.dataset.boundRun) {
+      btn.dataset.boundRun = "1";
+      btn.addEventListener("click", e => {
+        e.preventDefault();
+        e.stopPropagation();
+        window.fleeBattle();
+      });
+    }
+  });
 }
 
 window.startWildBattle = function(zoneLabel) {
@@ -112,11 +132,18 @@ window.startWildBattle = function(zoneLabel) {
   const pet = typeof window.getActivePet === "function" ? window.getActivePet() : null;
   if (!acc || !char || !pet) return;
 
+  ensureCaptureInventory(acc);
+
   const themeCreatures = (window.GAME_DATA && window.GAME_DATA.wildCreatures && window.GAME_DATA.wildCreatures[char.theme]) ||
     (window.GAME_DATA && window.GAME_DATA.wildCreatures && window.GAME_DATA.wildCreatures.fablewood) ||
     [{ name: "Meadow Sprite", art: "🌿", role: "Striker", baseHp: 50, baseAtk: 8 }];
 
   const template = themeCreatures[Math.floor(Math.random() * themeCreatures.length)];
+  const wasUnseen = isUnseenCreature(acc, template.name);
+  if (!acc.seenCreatures.includes(template.name)) {
+    acc.seenCreatures.push(template.name);
+  }
+
   const enemyMaxHp = template.baseHp + char.level * 12;
 
   activeBattle = {
@@ -124,6 +151,7 @@ window.startWildBattle = function(zoneLabel) {
     enemyName: template.name,
     enemyArt: template.art,
     enemyRole: template.role,
+    isNewSpecies: wasUnseen,
     enemyMaxHp,
     enemyHp: enemyMaxHp,
     enemyAtk: template.baseAtk + char.level * 3,
@@ -131,8 +159,10 @@ window.startWildBattle = function(zoneLabel) {
     playerHp: 75 + char.level * 15 + (pet.bonusHp || 0),
     playerShield: 0,
     busy: false,
-    log: `Encountered Lvl ${char.level} ${template.name} in ${zoneLabel}!`
+    log: `${wasUnseen ? "✨ NEW SPECIES! " : ""}Encountered Lvl ${char.level} ${template.name} in ${zoneLabel}! (Weaken below 50% HP + Capture Orb to capture)`
   };
+
+  if (typeof window.saveState === "function") window.saveState();
 
   const titleEl = document.getElementById("battle-title");
   if (titleEl) titleEl.textContent = `⚔️ ${zoneLabel}`;
@@ -171,9 +201,29 @@ window.toggleAutoAi = function() {
   }
 };
 
+window.buyCaptureOrbInBattle = function() {
+  const acc = window.getActiveAccount();
+  if (!acc || !activeBattle) return;
+  ensureCaptureInventory(acc);
+  if (acc.coins < 25) {
+    activeBattle.log = "Need 25 Pet Coins to buy a Capture Orb.";
+    renderBattleModal();
+    return;
+  }
+  acc.coins -= 25;
+  acc.captureOrbs += 1;
+  activeBattle.log = `Bought 1 Capture Orb! You now have ${acc.captureOrbs}.`;
+  if (typeof window.renderHUD === "function") window.renderHUD();
+  if (typeof window.saveState === "function") window.saveState();
+  renderBattleModal();
+};
+
 function renderBattleModal() {
   if (!activeBattle) return;
+  const acc = window.getActiveAccount();
   const pet = window.getActivePet();
+  ensureCaptureInventory(acc);
+
   const modal = document.getElementById("modal-battle");
   if (!modal) return;
 
@@ -183,6 +233,7 @@ function renderBattleModal() {
   const pPct = Math.max(0, Math.min(100, (activeBattle.playerHp / activeBattle.playerMaxHp) * 100));
   const ePct = Math.max(0, Math.min(100, (activeBattle.enemyHp / activeBattle.enemyMaxHp) * 100));
   const shieldLabel = activeBattle.playerShield > 0 ? ` • 🛡️ ${activeBattle.playerShield}` : "";
+  const speciesTag = activeBattle.isNewSpecies ? " • ✨ New Species" : " • Known Species";
 
   if (playerBox) {
     playerBox.innerHTML = `
@@ -191,7 +242,7 @@ function renderBattleModal() {
         <h3>${pet.name}</h3>
         <p>Lvl ${pet.level} • ${pet.role || "Companion"}${shieldLabel}</p>
         <div class="hp-bar-wrap"><div class="hp-bar player-hp" style="width:${pPct}%"></div></div>
-        <small>HP: ${Math.max(0, activeBattle.playerHp)} / ${activeBattle.playerMaxHp}</small>
+        <small>HP: ${Math.max(0, activeBattle.playerHp)} / ${activeBattle.playerMaxHp} • 🔮 Orbs: ${acc.captureOrbs}</small>
       </div>
     `;
   }
@@ -201,7 +252,7 @@ function renderBattleModal() {
       <div id="battle-enemy-sprite" class="battle-sprite">${safeArtHtml(activeBattle.enemyArt, activeBattle.enemyName)}</div>
       <div>
         <h3>${activeBattle.enemyName}</h3>
-        <p>Wild • ${activeBattle.enemyRole}</p>
+        <p>Wild • ${activeBattle.enemyRole}${speciesTag}</p>
         <div class="hp-bar-wrap"><div class="hp-bar enemy-hp" style="width:${ePct}%"></div></div>
         <small>HP: ${Math.max(0, activeBattle.enemyHp)} / ${activeBattle.enemyMaxHp}</small>
       </div>
@@ -219,11 +270,14 @@ function renderBattleModal() {
       <button class="btn-action" ${disabledAttr} onclick="playerBattleAction('heavy', false)">💥 Heavy Strike (15 Coins)</button>
       <button class="btn-action" ${disabledAttr} onclick="playerBattleAction('heal', false)">💚 Pet Heal (15 Coins)</button>
       <button class="btn-action" ${disabledAttr} onclick="playerBattleAction('shield', false)">🛡️ Guard (10 Coins)</button>
-      <button class="btn-small" ${disabledAttr} onclick="playerBattleAction('capture', false)">🔮 Capture</button>
-      <button class="btn-small" ${disabledAttr} onclick="fleeBattle()">🏃 Run</button>
+      <button class="btn-small" ${disabledAttr} onclick="playerBattleAction('capture', false)">🔮 Capture (${acc.captureOrbs})</button>
+      <button class="btn-small" ${disabledAttr} onclick="buyCaptureOrbInBattle()">+Orb (25c)</button>
+      <button class="btn-small" onclick="fleeBattle()">🏃 Run</button>
       <button class="btn-small" onclick="toggleAutoAi()">🤖 Auto AI: ${autoAiEnabled ? "ON" : "OFF"}</button>
     `;
   }
+
+  bindRunButtonIfPresent();
 }
 
 window.playerBattleAction = function(type, isAi = false) {
@@ -235,13 +289,33 @@ window.playerBattleAction = function(type, isAi = false) {
   const pet = window.getActivePet();
   const prefix = isAi ? "🤖 AI " : "";
 
+  ensureCaptureInventory(acc);
+
   if (type === "capture") {
+    const hpRatio = activeBattle.enemyHp / Math.max(1, activeBattle.enemyMaxHp);
+    if (hpRatio > CAPTURE_HP_THRESHOLD) {
+      activeBattle.log = `${activeBattle.enemyName} is too strong (${Math.ceil(hpRatio * 100)}% HP)! Weaken to 50% HP or less before capturing.`;
+      renderBattleModal();
+      if (autoAiEnabled) scheduleAutonomousTurn();
+      return;
+    }
+
+    if (acc.captureOrbs <= 0) {
+      activeBattle.log = "You need a Capture Orb to capture! Click +Orb (25c) or earn more from chores.";
+      renderBattleModal();
+      if (autoAiEnabled) scheduleAutonomousTurn();
+      return;
+    }
+
+    acc.captureOrbs -= 1;
     activeBattle.busy = true;
     renderBattleModal();
     triggerCombatAnimation(document.getElementById("battle-player-sprite"), "anim-lunge-player", "🔮", "shield");
 
-    const hpFactor = 1 - activeBattle.enemyHp / activeBattle.enemyMaxHp;
-    const chance = Math.min(0.9, 0.35 + hpFactor * 0.5);
+    const hpFactor = 1 - hpRatio;
+    const newSpeciesBonus = activeBattle.isNewSpecies ? 0.12 : 0;
+    const chance = Math.min(0.95, 0.45 + hpFactor * 0.45 + newSpeciesBonus);
+
     if (Math.random() < chance) {
       const capturedPet = {
         uid: "pet_" + Date.now() + "_" + Math.floor(Math.random() * 999),
@@ -255,13 +329,15 @@ window.playerBattleAction = function(type, isAi = false) {
         sourceTheme: char.theme
       };
       acc.pets.push(capturedPet);
+      activeBattle.isNewSpecies = false;
       activeBattle.log = `🎉 Captured ${activeBattle.enemyName}! Added to your Pet Sanctuary.`;
       if (typeof window.saveState === "function") window.saveState();
       if (typeof window.renderHUD === "function") window.renderHUD();
       finishBattleAfterDelay(true);
       return;
     } else {
-      activeBattle.log = `${activeBattle.enemyName} broke free!`;
+      activeBattle.log = `Used 1 Capture Orb, but ${activeBattle.enemyName} broke free!`;
+      if (typeof window.saveState === "function") window.saveState();
       renderBattleModal();
     }
   } else if (type === "heal") {
@@ -378,7 +454,7 @@ window.playerBattleAction = function(type, isAi = false) {
 function finishBattleAfterDelay(won) {
   clearAiTimer();
   if (typeof window.setBattleCooldown === "function") {
-    window.setBattleCooldown(3500);
+    window.setBattleCooldown(4000);
   }
   setTimeout(() => {
     const modalEl = document.getElementById("modal-battle");
@@ -394,7 +470,7 @@ window.fleeBattle = function() {
   clearAiTimer();
   activeBattle = null;
   if (typeof window.setBattleCooldown === "function") {
-    window.setBattleCooldown(3500);
+    window.setBattleCooldown(4000);
   }
   const modalEl = document.getElementById("modal-battle");
   if (modalEl) modalEl.classList.add("hidden");
