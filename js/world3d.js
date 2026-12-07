@@ -57,15 +57,24 @@ function buildThemeWorld() {
   ground.receiveShadow = true;
   terrainGroup.add(ground);
 
-  // Player Avatar Mesh
-  if (!playerMesh) {
+  // Rebuild Player Avatar Mesh for Active Theme
+  if (playerMesh) {
+    scene.remove(playerMesh);
+    playerMesh = null;
+  }
+
+  if (char.theme === "citadel") {
+    playerMesh = createBeastKinAvatar();
+  } else {
     const playerGeo = new THREE.BoxGeometry(0.8, 1.6, 0.8);
-    const playerMat = new THREE.MeshStandardMaterial({ color: 0x3b82f6 });
+    const playerMat = new THREE.MeshStandardMaterial({
+      color: char.theme === "starlight" ? 0x38bdf8 : 0x3b82f6
+    });
     playerMesh = new THREE.Mesh(playerGeo, playerMat);
     playerMesh.position.set(0, 0.8, 0);
     playerMesh.castShadow = true;
-    scene.add(playerMesh);
   }
+  scene.add(playerMesh);
 
   // Companion Pet Billboard Sprite
   if (currentUserId) {
@@ -83,10 +92,55 @@ function buildThemeWorld() {
   } else {
     createCastlePillar(-6, 0, -6);
     createCastlePillar(6, 0, -6);
-    createTallGrass(4, 0, 4, "Corrupted Training Grounds");
+    createTallGrass(4, 0, 4, "Citadel Beast Trials");
   }
 
   scene.add(terrainGroup);
+}
+
+function createBeastKinAvatar() {
+  const group = new THREE.Group();
+
+  // Armored Torso
+  const bodyGeo = new THREE.BoxGeometry(0.85, 1.25, 0.55);
+  const bodyMat = new THREE.MeshStandardMaterial({ color: 0x27272a, roughness: 0.6 });
+  const body = new THREE.Mesh(bodyGeo, bodyMat);
+  body.position.y = 0.9;
+  body.castShadow = true;
+  group.add(body);
+
+  // Animal Pelt Mantle (Gold-Trimmed Wolf/Beast Pelt across shoulders)
+  const peltGeo = new THREE.BoxGeometry(1.15, 0.42, 0.75);
+  const peltMat = new THREE.MeshStandardMaterial({ color: 0xb45309, roughness: 0.9 });
+  const pelt = new THREE.Mesh(peltGeo, peltMat);
+  pelt.position.y = 1.48;
+  pelt.castShadow = true;
+  group.add(pelt);
+
+  // Head
+  const headGeo = new THREE.BoxGeometry(0.65, 0.65, 0.65);
+  const headMat = new THREE.MeshStandardMaterial({ color: 0xd6d3d1 });
+  const head = new THREE.Mesh(headGeo, headMat);
+  head.position.y = 1.92;
+  head.castShadow = true;
+  group.add(head);
+
+  // Animalistic Ears / Horns
+  const earGeo = new THREE.ConeGeometry(0.16, 0.4, 6);
+  const earMat = new THREE.MeshStandardMaterial({ color: 0xeab308 });
+
+  const leftEar = new THREE.Mesh(earGeo, earMat);
+  leftEar.position.set(-0.22, 2.42, 0);
+  leftEar.rotation.z = 0.18;
+  group.add(leftEar);
+
+  const rightEar = new THREE.Mesh(earGeo, earMat);
+  rightEar.position.set(0.22, 2.42, 0);
+  rightEar.rotation.z = -0.18;
+  group.add(rightEar);
+
+  group.position.set(0, 0, 0);
+  return group;
 }
 
 function createTree(x, y, z) {
