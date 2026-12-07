@@ -158,6 +158,51 @@
     </div>
   </div>
 
+  <!-- MODAL: TURN-BASED WILD BATTLE -->
+  <div id="modal-battle" class="modal hidden">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h2 id="battle-title">⚔️ Wild Encounter</h2>
+        <button id="btn-battle-run" class="btn-pill">Run</button>
+      </div>
+      <div id="battle-arena" class="panel-box">
+        <div class="battle-enemy-box">
+          <div id="enemy-art" class="battle-sprite">👾</div>
+          <div>
+            <h3 id="enemy-name">Wild Critter</h3>
+            <p id="enemy-meta">Lvl 1 • Role</p>
+            <div class="hp-bar-wrap">
+              <div id="enemy-hp-bar" class="hp-bar enemy-hp" style="width: 100%;"></div>
+            </div>
+            <small id="enemy-hp-text">HP: 50 / 50</small>
+          </div>
+        </div>
+
+        <hr style="margin: 14px 0; border-color: var(--border-color);" />
+
+        <div class="battle-player-box">
+          <div id="player-pet-art" class="battle-sprite">🦊</div>
+          <div>
+            <h3 id="player-pet-name">Active Pet</h3>
+            <p id="player-pet-meta">Lvl 1 • Role</p>
+            <div class="hp-bar-wrap">
+              <div id="player-hp-bar" class="hp-bar player-hp" style="width: 100%;"></div>
+            </div>
+            <small id="player-hp-text">HP: 60 / 60</small>
+          </div>
+        </div>
+
+        <div id="battle-log" class="battle-log-box">A wild critter blocks the path!</div>
+
+        <div class="battle-actions">
+          <button id="btn-battle-attack" class="btn-action">⚔️ Attack</button>
+          <button id="btn-battle-skill" class="btn-action">✨ Role Skill</button>
+          <button id="btn-battle-capture" class="btn-action">🔮 Capture</button>
+        </div>
+      </div>
+    </div>
+  </div>
+  
   <!-- MODAL: GM / PARENT COMMAND & PET FORGE -->
   <div id="modal-gm" class="modal hidden">
     <div class="modal-content wide">
@@ -208,5 +253,9 @@
   <script src="js/data.js"></script>
   <script src="js/state.js"></script>
   <script src="js/world3d.js"></script>
+  <script src="js/combat.js"></script>
+  <script src="js/ui.js"></script>
+</body>
+</html>
 </body>
 </html>
