@@ -1,0 +1,124 @@
+:root {
+  --bg-main: #1b2e1e;
+  --panel-bg: rgba(24, 38, 26, 0.92);
+  --accent: #f4b942;
+  --accent-2: #5ec478;
+  --text-light: #f6f8f5;
+  --border-color: #4f7954;
+}
+
+/* THEME 1: FABLEWOOD (FANTASY + COZY) */
+body.theme-fablewood {
+  --bg-main: #223824;
+  --panel-bg: rgba(34, 52, 36, 0.94);
+  --accent: #f5b041;
+  --accent-2: #6ab04c;
+  --border-color: #78a665;
+}
+
+/* THEME 2: STARLIGHT ARMADA (SCI-FI) */
+body.theme-starlight {
+  --bg-main: #0c1326;
+  --panel-bg: rgba(15, 24, 48, 0.94);
+  --accent: #38bdf8;
+  --accent-2: #a855f7;
+  --border-color: #3b82f6;
+}
+
+/* THEME 3: CITADEL OF VALOR (GM / WOW-INSPIRED EXCLUSIVE) */
+body.theme-citadel {
+  --bg-main: #161822;
+  --panel-bg: rgba(24, 27, 40, 0.96);
+  --accent: #eab308;
+  --accent-2: #3b82f6;
+  --border-color: #ca8a04;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
+body { background: var(--bg-main); color: var(--text-light); overflow: hidden; height: 100vh; user-select: none; }
+.hidden { display: none !important; }
+
+/* TOP HUD */
+.hud-bar {
+  position: fixed; top: 0; left: 0; right: 0; height: 58px;
+  background: var(--panel-bg); border-bottom: 2px solid var(--border-color);
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 0 12px; z-index: 20;
+}
+.hud-left, .hud-center, .hud-right { display: flex; align-items: center; gap: 8px; }
+.char-badge { display: flex; flex-direction: column; }
+.sub-tag { font-size: 0.75rem; color: var(--accent); }
+.stat-chip { background: rgba(0,0,0,0.35); padding: 5px 10px; border-radius: 999px; font-weight: 700; font-size: 0.9rem; border: 1px solid var(--border-color); }
+.stat-chip.allowance { color: #86efac; }
+.stat-chip.boost { color: #fde047; border-color: #fde047; }
+
+button { cursor: pointer; border: none; border-radius: 8px; font-weight: 600; transition: transform 0.1s; }
+button:active { transform: scale(0.96); }
+.nav-btn, .btn-pill { background: rgba(255,255,255,0.1); color: var(--text-light); padding: 7px 11px; border: 1px solid var(--border-color); }
+.nav-btn.gm-only { background: #854d0e; border-color: #eab308; }
+.btn-action { background: var(--accent); color: #111; padding: 10px 14px; font-weight: 700; }
+
+/* 3D VIEWPORT */
+#world-container {
+  position: relative; width: 100vw; height: 100vh; padding-top: 58px;
+  overflow: hidden; background: #000;
+}
+#game-canvas {
+  position: absolute; inset: 0; width: 100%; height: 100%; z-index: 1; display: block;
+}
+
+/* ROBLOX-STYLE TABLET CONTROLS */
+#touch-controls { position: fixed; inset: 58px 0 0 0; pointer-events: none; z-index: 10; }
+#joystick-zone { position: absolute; bottom: 16px; left: 16px; width: 180px; height: 180px; pointer-events: auto; }
+#camera-touch-zone { position: absolute; top: 0; right: 0; width: 65%; height: 75%; pointer-events: auto; }
+#joystick-base { width: 110px; height: 110px; border-radius: 50%; background: rgba(255,255,255,0.14); border: 2px solid rgba(255,255,255,0.35); position: relative; }
+#joystick-stick { width: 46px; height: 46px; border-radius: 50%; background: rgba(255,255,255,0.75); position: absolute; top: 30px; left: 30px; }
+.action-buttons-right { position: absolute; bottom: 28px; right: 24px; display: flex; gap: 14px; pointer-events: auto; }
+.touch-circle { width: 64px; height: 64px; border-radius: 50%; background: rgba(255,255,255,0.2); border: 2px solid rgba(255,255,255,0.5); color: #fff; font-size: 1.4rem; }
+.touch-circle.interact { background: var(--accent); color: #111; }
+
+/* DEV & REALM CHAT */
+.dev-chat {
+  position: fixed; bottom: 14px; left: 50%; transform: translateX(-50%);
+  width: min(92vw, 380px); background: var(--panel-bg); border: 1px solid var(--border-color);
+  border-radius: 12px; z-index: 15; overflow: hidden;
+}
+.dev-chat-header { background: rgba(0,0,0,0.4); padding: 6px 12px; display: flex; justify-content: space-between; font-size: 0.85rem; font-weight: 700; }
+.dev-chat-log { height: 95px; overflow-y: auto; padding: 8px 12px; font-size: 0.85rem; display: flex; flex-direction: column; gap: 4px; }
+.dev-chat-log .msg-gm { color: #fde047; font-weight: 700; }
+.dev-chat-input { display: flex; border-top: 1px solid var(--border-color); }
+.dev-chat-input input { flex: 1; background: transparent; border: none; color: #fff; padding: 8px; outline: none; }
+.dev-chat-input button { background: var(--accent); color: #111; border-radius: 0; padding: 0 12px; }
+
+/* OVERLAYS & MODALS */
+.overlay-screen, .modal {
+  position: fixed; inset: 0; background: rgba(0,0,0,0.82); z-index: 50;
+  display: flex; align-items: center; justify-content: center; padding: 16px;
+}
+.profile-box, .modal-content {
+  background: var(--panel-bg); border: 2px solid var(--border-color); border-radius: 16px;
+  padding: 22px; width: min(95vw, 720px); max-height: 86vh; overflow-y: auto;
+}
+.modal-content.wide { width: min(96vw, 920px); }
+.modal-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; border-bottom: 1px solid var(--border-color); padding-bottom: 8px; }
+.profile-grid, .grid-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin-top: 14px; }
+.profile-card, .item-card { background: rgba(0,0,0,0.35); border: 2px solid var(--border-color); border-radius: 12px; padding: 14px; color: var(--text-light); text-align: center; }
+.profile-card.gm-card { border-color: #eab308; }
+.p-icon { font-size: 2.5rem; display: block; margin-bottom: 6px; }
+.split-two { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; }
+.panel-box { background: rgba(0,0,0,0.28); padding: 14px; border-radius: 12px; border: 1px solid var(--border-color); }
+.stack-list, .stack-form { display: flex; flex-direction: column; gap: 10px; }
+.stack-form input, .stack-form select, .pin-box input { padding: 8px; border-radius: 8px; border: 1px solid var(--border-color); background: #111; color: #fff; }
+.row-item { display: flex; justify-content: space-between; align-items: center; background: rgba(0,0,0,0.3); padding: 10px; border-radius: 8px; }
+
+/* PRINT STATEMENT */
+.print-only { display: none; }
+@media print {
+  body * { visibility: hidden; }
+  #print-statement-area, #print-statement-area * { visibility: visible; }
+  #print-statement-area {
+    display: block; position: fixed; inset: 0; background: #fff; color: #000; padding: 24px;
+  }
+  table { width: 100%; border-collapse: collapse; margin-top: 12px; }
+  th, td { border: 1px solid #000; padding: 8px; text-align: left; }
+}
