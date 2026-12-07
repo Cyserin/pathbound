@@ -252,9 +252,9 @@ function setupEventListeners() {
   window.addEventListener("blur", clearMovementInputs);
 
   document.addEventListener("contextmenu", e => {
-    if (e.target.closest(".modal:not(.hidden)") || e.target.closest("input, textarea, select")) return;
+    if (e.target && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
     e.preventDefault();
-  });
+  }, { capture: true });
 
   const camZone = document.getElementById("camera-touch-zone");
   if (camZone) {
