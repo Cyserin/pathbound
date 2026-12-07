@@ -42,7 +42,8 @@ function createDefaultAccount(id, displayName, defaultTheme, defaultClass, start
         freeResets: 1,
         resetCost: 100,
         activePetUid: id + "_pet_1",
-        equippedSets: {}
+        equippedSets: {},
+        peltStyle: "wolf"
       }
     ]
   };
