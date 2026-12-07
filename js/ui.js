@@ -230,7 +230,6 @@ window.submitChore = function(choreId) {
 
 // 4. GEAR SET SHOP (PET COINS ONLY)
 function renderShop() {
-  const acc = getActiveAccount();
   const char = getActiveChar();
   const list = document.getElementById("shop-items-list");
 
@@ -265,23 +264,61 @@ window.buySetPiece = function(setId, cost) {
   renderShop();
 };
 
-// 5. GM PANEL, PET FORGE, & PRINTABLE ALLOWANCE STATEMENT
+// 5. GM PANEL, PET FORGE, BEAST-KIN APPEARANCE, & PRINTABLE ALLOWANCE STATEMENT
+function ensureGMPeltPicker() {
+  const char = getActiveChar();
+  if (!char || !getActiveAccount().isGM) return;
+
+  const gmModal = document.getElementById("modal-gm");
+  const rightPanel = gmModal ? gmModal.querySelectorAll(".panel-box")[1] : null;
+  if (!rightPanel) return;
+
+  const existing = document.getElementById("gm-pelt-picker-box");
+  if (existing) existing.remove();
+
+  const box = document.createElement("div");
+  box.id = "gm-pelt-picker-box";
+  box.style.marginTop = "14px";
+  box.innerHTML = `
+    <hr style="margin-bottom:10px; border-color:var(--border-color);" />
+    <h3>🐾 Citadel Beast-Kin Appearance</h3>
+    <div class="stack-form" style="margin-top:8px;">
+      <select id="gm-pelt-select" onchange="updatePeltStyle(this.value)">
+        <option value="wolf" ${char.peltStyle === "wolf" ? "selected" : ""}>🐺 Wolf-Pelt Warden</option>
+        <option value="gryphon" ${char.peltStyle === "gryphon" ? "selected" : ""}>🦅 Gryphon Wing-Mantle</option>
+        <option value="bear" ${char.peltStyle === "bear" ? "selected" : ""}>🐻 Iron Bear Claws</option>
+        <option value="shadow" ${char.peltStyle === "shadow" ? "selected" : ""}>🐈‍⬛ Shadow Stalker Hood</option>
+      </select>
+    </div>
+  `;
+  rightPanel.appendChild(box);
+}
+
+window.updatePeltStyle = function(style) {
+  const char = getActiveChar();
+  if (!char) return;
+  char.peltStyle = style;
+  saveState();
+  if (typeof buildThemeWorld === "function") buildThemeWorld();
+};
+
 function renderGMPanel() {
   const queueEl = document.getElementById("gm-approval-queue");
   if (!appState.pendingApprovals.length) {
     queueEl.innerHTML = "<p><small>No pending chores to approve right now.</small></p>";
-    return;
+  } else {
+    queueEl.innerHTML = appState.pendingApprovals.map(item => `
+      <div class="row-item" style="margin-bottom:8px;">
+        <div>
+          <strong>${item.charName}</strong>: ${item.title}<br />
+          <small>+$${item.usd.toFixed(2)} • +${item.coins} Coins • +${item.xp} XP</small>
+        </div>
+        <button class="btn-action" onclick="approveChore('${item.id}')">Approve</button>
+      </div>
+    `).join("");
   }
 
-  queueEl.innerHTML = appState.pendingApprovals.map(item => `
-    <div class="row-item" style="margin-bottom:8px;">
-      <div>
-        <strong>${item.charName}</strong>: ${item.title}<br />
-        <small>+$${item.usd.toFixed(2)} • +${item.coins} Coins • +${item.xp} XP</small>
-      </div>
-      <button class="btn-action" onclick="approveChore('${item.id}')">Approve</button>
-    </div>
-  `).join("");
+  ensureGMPeltPicker();
 }
 
 window.approveChore = function(reqId) {
