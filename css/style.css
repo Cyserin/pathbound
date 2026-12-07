@@ -72,14 +72,10 @@ button:active { transform: scale(0.96); }
 #joystick-zone { position: absolute; bottom: 16px; left: 16px; width: 180px; height: 180px; pointer-events: auto; }
 #camera-touch-zone { position: absolute; top: 0; right: 0; width: 65%; height: 75%; pointer-events: auto; }
 #joystick-base { width: 110px; height: 110px; border-radius: 50%; background: rgba(255,255,255,0.14); border: 2px solid rgba(255,255,255,0.35); position: relative; }
-#joystick-stick { width: 46px; height: 46px; border-radius: 50%; background: rgba(255,255,255,0.75); position: absolute; top: 30px; left: 30px; }
+#joystick-stick { width: 46px; height: 46px; border-radius: 50%; background: rgba(255,255,255,0.75); position: relative; top: 30px; left: 30px; }
 .action-buttons-right { position: absolute; bottom: 28px; right: 24px; display: flex; gap: 14px; pointer-events: auto; }
 .touch-circle { width: 64px; height: 64px; border-radius: 50%; background: rgba(255,255,255,0.2); border: 2px solid rgba(255,255,255,0.5); color: #fff; font-size: 1.4rem; }
-.touch-circle.zoom {
-  background: rgba(15, 23, 42, 0.72);
-  border-color: var(--accent);
-  font-size: 1.2rem;
-}
+.touch-circle.zoom { background: rgba(15, 23, 42, 0.72); border-color: var(--accent); font-size: 1.2rem; }
 .touch-circle.interact { background: var(--accent); color: #111; }
 
 /* DEV & REALM CHAT */
@@ -149,12 +145,16 @@ button:active { transform: scale(0.96); }
 
 .battle-enemy-box,
 .battle-player-box {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 14px;
+  padding: 8px;
+  border-radius: 12px;
 }
 
 .battle-sprite {
+  position: relative;
   width: 68px;
   height: 68px;
   border-radius: 12px;
@@ -164,6 +164,7 @@ button:active { transform: scale(0.96); }
   align-items: center;
   justify-content: center;
   font-size: 2.3rem;
+  transition: transform 0.22s ease, box-shadow 0.22s ease, filter 0.22s ease;
 }
 
 .battle-sprite img {
@@ -203,7 +204,82 @@ button:active { transform: scale(0.96); }
 
 .battle-actions {
   display: flex;
+  align-items: center;
   gap: 10px;
   flex-wrap: wrap;
   margin-top: 12px;
 }
+
+.auto-ai-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: rgba(0, 0, 0, 0.35);
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  padding: 8px 12px;
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: var(--accent);
+}
+
+/* COMBAT ANIMATIONS & FLOATING POPUPS */
+@keyframes lungePlayer {
+  0% { transform: translate(0, 0) scale(1); }
+  45% { transform: translate(36px, -16px) scale(1.16); }
+  100% { transform: translate(0, 0) scale(1); }
+}
+
+@keyframes lungeEnemy {
+  0% { transform: translate(0, 0) scale(1); }
+  45% { transform: translate(-36px, 16px) scale(1.16); }
+  100% { transform: translate(0, 0) scale(1); }
+}
+
+@keyframes hitShake {
+  0%, 100% { transform: translateX(0); filter: brightness(1); }
+  20% { transform: translateX(-8px); filter: brightness(1.8) saturate(1.5); }
+  40% { transform: translateX(8px); filter: brightness(1.8) saturate(1.5); }
+  60% { transform: translateX(-6px); }
+  80% { transform: translateX(6px); }
+}
+
+@keyframes healPulse {
+  0% { transform: scale(1); box-shadow: 0 0 0 rgba(74, 222, 128, 0); }
+  50% { transform: scale(1.1); box-shadow: 0 0 22px rgba(74, 222, 128, 0.85); }
+  100% { transform: scale(1); box-shadow: 0 0 0 rgba(74, 222, 128, 0); }
+}
+
+@keyframes shieldGlow {
+  0% { box-shadow: 0 0 0 rgba(56, 189, 248, 0); }
+  50% { box-shadow: 0 0 22px rgba(56, 189, 248, 0.9); }
+  100% { box-shadow: 0 0 0 rgba(56, 189, 248, 0); }
+}
+
+@keyframes floatUpFade {
+  0% { opacity: 1; transform: translateY(0) scale(0.95); }
+  100% { opacity: 0; transform: translateY(-34px) scale(1.12); }
+}
+
+.anim-lunge-player { animation: lungePlayer 0.36s cubic-bezier(0.22, 1, 0.36, 1); }
+.anim-lunge-enemy { animation: lungeEnemy 0.36s cubic-bezier(0.22, 1, 0.36, 1); }
+.anim-hit { animation: hitShake 0.36s ease; }
+.anim-heal { animation: healPulse 0.45s ease; }
+.anim-shield { animation: shieldGlow 0.45s ease; }
+
+.combat-float-text {
+  position: absolute;
+  top: -10px;
+  right: -8px;
+  font-weight: 800;
+  font-size: 0.95rem;
+  pointer-events: none;
+  z-index: 5;
+  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.85);
+  animation: floatUpFade 0.85s ease-out forwards;
+}
+
+.combat-float-text.damage { color: #f87171; }
+.combat-float-text.crit { color: #fde047; font-size: 1.08rem; }
+.combat-float-text.heal { color: #4ade80; }
+.combat-float-text.shield { color: #38bdf8; }
