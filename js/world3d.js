@@ -1,8 +1,8 @@
-// Pathbound 3D World Engine (Three.js + Pointer Lock Right-Steer + Richer World & Grass)
+// Pathbound 3D World Engine (Three.js + Pointer Lock Right-Steer + Rich Citadel RPG World)
 
 let scene, camera, renderer;
 let playerMesh, petSpriteMesh, petRingMesh;
-let terrainGroup, propsGroup, interactiveObjects = [];
+let terrainGroup, propsGroup, interactiveObjects = [], animatedProps = [];
 let keysPressed = {};
 let isDraggingLeft = false;
 let isDraggingRight = false;
@@ -83,13 +83,15 @@ function createGroundTexture(themeName) {
     ctx.arc(128, 128, 64, 0, Math.PI * 2);
     ctx.fill();
   } else if (themeName === "citadel") {
-    ctx.fillStyle = "#3a3f4b";
+    ctx.fillStyle = "#313642";
     ctx.fillRect(0, 0, 256, 256);
-    ctx.strokeStyle = "rgba(234, 179, 8, 0.16)";
+    ctx.strokeStyle = "rgba(234, 179, 8, 0.18)";
     ctx.lineWidth = 2;
     for (let y = 0; y < 256; y += 64) {
       for (let x = 0; x < 256; x += 64) {
         ctx.strokeRect(x + 2, y + 2, 60, 60);
+        ctx.fillStyle = ((x + y) / 64) % 2 === 0 ? "rgba(255,255,255,0.03)" : "rgba(0,0,0,0.09)";
+        ctx.fillRect(x + 4, y + 4, 56, 56);
       }
     }
     for (let i = 0; i < 450; i++) {
@@ -110,7 +112,7 @@ function createGroundTexture(themeName) {
   const tex = new THREE.CanvasTexture(canvas);
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(22, 22);
+  tex.repeat.set(24, 24);
   return tex;
 }
 
@@ -121,7 +123,7 @@ function init3DWorld() {
 
   scene = new THREE.Scene();
   scene.background = new THREE.Color(0x87ceeb);
-  scene.fog = new THREE.FogExp2(0x87ceeb, 0.015);
+  scene.fog = new THREE.FogExp2(0x87ceeb, 0.014);
 
   const width = Math.max(1, container.clientWidth);
   const height = Math.max(1, container.clientHeight);
@@ -134,17 +136,17 @@ function init3DWorld() {
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
-  const hemiLight = new THREE.HemisphereLight(0xffffff, 0x334155, 0.78);
+  const hemiLight = new THREE.HemisphereLight(0xffffff, 0x334155, 0.8);
   scene.add(hemiLight);
 
-  const dirLight = new THREE.DirectionalLight(0xfffbeb, 0.95);
+  const dirLight = new THREE.DirectionalLight(0xfffbeb, 1.0);
   dirLight.position.set(14, 24, 12);
   dirLight.castShadow = true;
   dirLight.shadow.mapSize.width = 1024;
   dirLight.shadow.mapSize.height = 1024;
   scene.add(dirLight);
 
-  const rimLight = new THREE.DirectionalLight(0x93c5fd, 0.35);
+  const rimLight = new THREE.DirectionalLight(0x93c5fd, 0.4);
   rimLight.position.set(-12, 10, -14);
   scene.add(rimLight);
 
@@ -159,6 +161,7 @@ function buildThemeWorld() {
   terrainGroup = new THREE.Group();
   propsGroup = new THREE.Group();
   interactiveObjects = [];
+  animatedProps = [];
 
   const hasUser = Boolean(currentUserId && appState && appState.accounts && appState.accounts[currentUserId]);
   const char = hasUser ? getActiveChar() : { theme: "fablewood", peltStyle: "wolf" };
@@ -168,7 +171,7 @@ function buildThemeWorld() {
   scene.background.setHex(themeData.skyColor);
   if (scene.fog) {
     scene.fog.color.setHex(themeData.skyColor);
-    scene.fog.density = themeName === "starlight" ? 0.013 : 0.015;
+    scene.fog.density = themeName === "starlight" ? 0.012 : 0.014;
   }
 
   const groundTex = createGroundTexture(themeName);
@@ -176,13 +179,14 @@ function buildThemeWorld() {
   const groundMat = new THREE.MeshStandardMaterial({
     map: groundTex,
     roughness: 0.85,
-    metalness: themeName === "starlight" ? 0.25 : 0.05
+    metalness: themeName === "starlight" ? 0.25 : 0.08
   });
   const ground = new THREE.Mesh(groundGeo, groundMat);
   ground.rotation.x = -Math.PI / 2;
   ground.receiveShadow = true;
   terrainGroup.add(ground);
 
+  createCourtyardPathsAndDais(themeName);
   createArenaBoundaryMarkers(themeName);
 
   if (playerMesh) {
@@ -212,61 +216,262 @@ function buildThemeWorld() {
     createTree(6, 0, -8);
     createTree(-11, 0, 5);
     createTree(11, 0, 6);
+    createTree(-13, 0, -9);
+    createTree(13, 0, -9);
     createBush(-3.5, 0, -4.5);
     createBush(7.5, 0, -3.5);
     createBush(-7.5, 0, 8.5);
+    createBush(9.5, 0, 8.5);
     createRock(-2.5, 0, 5.5);
     createRock(8.5, 0, -1.5);
+    createRock(-9, 0, -2);
+    createResourceNode(-7.5, 0, 2.5, "gold", "Sunlit Gold Vein");
+    createResourceNode(9.5, 0, 2.0, "orb", "Ancient Capture Shrine");
+    createResourceNode(-4.5, 0, 9.5, "gold", "Meadow Coin Cache");
     createTallGrass(4, 0, 4, "Tall Meadow Grass (Wild Battle Zone)", "fablewood");
+    createTallGrass(-8, 0, -4, "Deep Grove Grass (Wild Battle Zone)", "fablewood");
   } else if (themeName === "starlight") {
     createSciFiConsole(-5, 0, -5);
     createSciFiPylon(6.5, 0, -6);
     createSciFiPylon(-7.5, 0, 3);
     createSciFiPylon(8.5, 0, 7.5);
+    createSciFiPylon(-9.5, 0, -8.5);
     createRock(-3, 0, 6);
     createRock(2, 0, -8);
+    createResourceNode(-7.0, 0, -2.5, "gold", "Starlight Alloy Node");
+    createResourceNode(8.5, 0, -1.5, "orb", "Stasis Beacon");
+    createResourceNode(-3.5, 0, 9.5, "gold", "Nebula Core Cache");
     createTallGrass(4, 0, 4, "Plasma Nebula Cloud (Wild Encounter)", "starlight");
+    createTallGrass(-8, 0, 7, "Astral Rift Patch (Wild Encounter)", "starlight");
   } else {
+    // CITADEL OF VALOR: Exploded stronghold courtyard with banners, pillars, braziers, runestones, training dummies & resource nodes
     createCastlePillar(-6, 0, -6);
     createCastlePillar(6, 0, -6);
     createCastlePillar(-11, 0, 4);
     createCastlePillar(11, 0, 4);
+    createCastlePillar(-11, 0, -10);
+    createCastlePillar(11, 0, -10);
+
+    createCitadelBanner(-6, 0, -6.75, 0xb91c1c, 0xfacc15);
+    createCitadelBanner(6, 0, -6.75, 0xb91c1c, 0xfacc15);
+    createCitadelBanner(-11, 0, 3.25, 0x1d4ed8, 0xfacc15);
+    createCitadelBanner(11, 0, 3.25, 0x1d4ed8, 0xfacc15);
+
     createCitadelBrazier(-6, 0, -3.5);
     createCitadelBrazier(6, 0, -3.5);
-    createRock(-3, 0, 5.5);
-    createRock(7.5, 0, -2.5);
-    createTallGrass(4, 0, 4, "Citadel Beast Trials", "citadel");
+    createCitadelBrazier(-9.5, 0, 1.5);
+    createCitadelBrazier(9.5, 0, 1.5);
+
+    createFloatingRunestone(0, 0, -11.5, 0xeab308);
+    createFloatingRunestone(-8.5, 0, -8.5, 0x38bdf8);
+    createFloatingRunestone(8.5, 0, -8.5, 0xa855f7);
+
+    createTrainingDummy(-4.5, 0, -1.5);
+    createTrainingDummy(4.5, 0, -1.5);
+
+    createRock(-3, 0, 6.5);
+    createRock(8.5, 0, -2.5);
+    createRock(-8.5, 0, 8.5);
+
+    createResourceNode(-7.5, 0, 4.5, "gold", "Citadel Gold Vein");
+    createResourceNode(9.5, 0, 6.5, "orb", "Valor Capture Shrine");
+    createResourceNode(-4.5, 0, 10.5, "gold", "Armory Coin Chest");
+    createResourceNode(0, 0, 9.5, "orb", "Runic Capture Crystal");
+
+    createTallGrass(5.5, 0, 5.5, "Citadel Beast Trials", "citadel");
+    createTallGrass(-7.5, 0, -2.5, "Outer Bastion Beast Grounds", "citadel");
+    createTallGrass(7.5, 0, -7.5, "Sanctum Stalker Pit", "citadel");
   }
 
   terrainGroup.add(propsGroup);
   scene.add(terrainGroup);
 }
 
+function createCourtyardPathsAndDais(themeName) {
+  const accentColor = themeName === "starlight" ? 0x1e3a8a : (themeName === "citadel" ? 0x713f12 : 0x3f6212);
+  const trimColor = themeName === "starlight" ? 0x38bdf8 : (themeName === "citadel" ? 0xeab308 : 0xa3e635);
+
+  const daisGeo = new THREE.CylinderGeometry(3.2, 3.6, 0.14, 24);
+  const daisMat = new THREE.MeshStandardMaterial({ color: accentColor, roughness: 0.7, metalness: 0.2 });
+  const dais = new THREE.Mesh(daisGeo, daisMat);
+  dais.position.set(0, 0.07, 0);
+  dais.receiveShadow = true;
+  propsGroup.add(dais);
+
+  const ringGeo = new THREE.RingGeometry(3.35, 3.55, 32);
+  const ringMat = new THREE.MeshBasicMaterial({ color: trimColor, side: THREE.DoubleSide });
+  const ring = new THREE.Mesh(ringGeo, ringMat);
+  ring.rotation.x = -Math.PI / 2;
+  ring.position.set(0, 0.02, 0);
+  propsGroup.add(ring);
+
+  // Stone walkway strips leading North, East, and South-East
+  const pathMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.85 });
+  const northPath = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.04, 11), pathMat);
+  northPath.position.set(0, 0.02, -6.5);
+  northPath.receiveShadow = true;
+  propsGroup.add(northPath);
+
+  const eastPath = new THREE.Mesh(new THREE.BoxGeometry(9, 0.04, 2.2), pathMat);
+  eastPath.position.set(5.5, 0.02, 4.5);
+  eastPath.rotation.y = 0.2;
+  eastPath.receiveShadow = true;
+  propsGroup.add(eastPath);
+}
+
 function createArenaBoundaryMarkers(themeName) {
-  const markerGeo = new THREE.BoxGeometry(0.6, 1.1, 0.6);
+  const markerGeo = new THREE.BoxGeometry(0.75, 1.35, 0.75);
   const color = themeName === "starlight" ? 0x38bdf8 : (themeName === "citadel" ? 0xca8a04 : 0x4d7c0f);
-  const markerMat = new THREE.MeshStandardMaterial({ color, roughness: 0.7 });
+  const markerMat = new THREE.MeshStandardMaterial({ color, roughness: 0.65, metalness: 0.2 });
 
   const coords = [
-    [-16, -16], [0, -16], [16, -16],
+    [-16, -16], [-8, -16], [0, -16], [8, -16], [16, -16],
+    [-16, -8], [16, -8],
     [-16, 0], [16, 0],
-    [-16, 16], [0, 16], [16, 16]
+    [-16, 8], [16, 8],
+    [-16, 16], [-8, 16], [0, 16], [8, 16], [16, 16]
   ];
   coords.forEach(([mx, mz]) => {
     const m = new THREE.Mesh(markerGeo, markerMat);
-    m.position.set(mx, 0.55, mz);
+    m.position.set(mx, 0.68, mz);
     m.castShadow = true;
     m.receiveShadow = true;
     propsGroup.add(m);
   });
 }
 
+function createCitadelBanner(x, y, z, clothHex, trimHex) {
+  const group = new THREE.Group();
+  const pole = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.06, 0.06, 2.2, 8),
+    new THREE.MeshStandardMaterial({ color: 0xd4af37, metalness: 0.7, roughness: 0.3 })
+  );
+  pole.position.y = 2.6;
+  group.add(pole);
+
+  const flag = new THREE.Mesh(
+    new THREE.BoxGeometry(0.85, 1.45, 0.08),
+    new THREE.MeshStandardMaterial({ color: clothHex, roughness: 0.8 })
+  );
+  flag.position.set(0, 1.85, 0);
+  flag.castShadow = true;
+  group.add(flag);
+
+  const hem = new THREE.Mesh(
+    new THREE.BoxGeometry(0.9, 0.14, 0.1),
+    new THREE.MeshStandardMaterial({ color: trimHex, metalness: 0.5, roughness: 0.4 })
+  );
+  hem.position.set(0, 1.12, 0);
+  group.add(hem);
+
+  group.position.set(x, y, z);
+  propsGroup.add(group);
+}
+
+function createFloatingRunestone(x, y, z, colorHex) {
+  const group = new THREE.Group();
+  const ped = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.65, 0.85, 0.5, 8),
+    new THREE.MeshStandardMaterial({ color: 0x3f3f46, roughness: 0.8 })
+  );
+  ped.position.y = 0.25;
+  ped.castShadow = true;
+  group.add(ped);
+
+  const stone = new THREE.Mesh(
+    new THREE.OctahedronGeometry(0.55, 0),
+    new THREE.MeshStandardMaterial({
+      color: colorHex,
+      emissive: colorHex,
+      emissiveIntensity: 0.55,
+      roughness: 0.25,
+      metalness: 0.4
+    })
+  );
+  stone.position.y = 1.65;
+  stone.castShadow = true;
+  group.add(stone);
+
+  group.position.set(x, y, z);
+  propsGroup.add(group);
+  animatedProps.push({ type: "float", mesh: stone, baseY: 1.65, phase: x + z });
+}
+
+function createTrainingDummy(x, y, z) {
+  const group = new THREE.Group();
+  const post = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.14, 0.18, 1.5, 8),
+    new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.9 })
+  );
+  post.position.y = 0.75;
+  post.castShadow = true;
+  group.add(post);
+
+  const torso = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.36, 0.36, 0.95, 10),
+    new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.85 })
+  );
+  torso.position.y = 1.35;
+  torso.castShadow = true;
+  group.add(torso);
+
+  const head = new THREE.Mesh(
+    new THREE.SphereGeometry(0.28, 10, 10),
+    new THREE.MeshStandardMaterial({ color: 0xfbbf24, roughness: 0.75 })
+  );
+  head.position.y = 2.05;
+  head.castShadow = true;
+  group.add(head);
+
+  group.position.set(x, y, z);
+  propsGroup.add(group);
+}
+
+function createResourceNode(x, y, z, kind, label) {
+  const group = new THREE.Group();
+  const isOrb = kind === "orb";
+
+  const nodeGeo = isOrb ? new THREE.OctahedronGeometry(0.48, 0) : new THREE.DodecahedronGeometry(0.52, 0);
+  const colorHex = isOrb ? 0x38bdf8 : 0xfacc15;
+  const nodeMat = new THREE.MeshStandardMaterial({
+    color: colorHex,
+    emissive: colorHex,
+    emissiveIntensity: 0.5,
+    roughness: 0.25,
+    metalness: 0.5
+  });
+  const nodeMesh = new THREE.Mesh(nodeGeo, nodeMat);
+  nodeMesh.position.y = 0.65;
+  nodeMesh.castShadow = true;
+  group.add(nodeMesh);
+
+  const baseMesh = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.55, 0.68, 0.2, 8),
+    new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.8 })
+  );
+  baseMesh.position.y = 0.1;
+  group.add(baseMesh);
+
+  group.position.set(x, y, z);
+  group.userData = {
+    type: "resource",
+    kind,
+    label,
+    nodeMesh,
+    nextAvailableAt: 0
+  };
+
+  propsGroup.add(group);
+  interactiveObjects.push(group);
+  animatedProps.push({ type: "float", mesh: nodeMesh, baseY: 0.65, phase: x * 1.7 + z });
+}
+
 function createRock(x, y, z) {
-  const rockGeo = new THREE.DodecahedronGeometry(0.75, 0);
+  const rockGeo = new THREE.DodecahedronGeometry(0.8, 0);
   const rockMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.9 });
   const rock = new THREE.Mesh(rockGeo, rockMat);
-  rock.position.set(x, y + 0.35, z);
-  rock.scale.set(1.25, 0.72, 1.05);
+  rock.position.set(x, y + 0.36, z);
+  rock.scale.set(1.3, 0.75, 1.1);
   rock.castShadow = true;
   rock.receiveShadow = true;
   propsGroup.add(rock);
@@ -450,6 +655,7 @@ function createSciFiPylon(x, y, z) {
 
   group.position.set(x, y, z);
   propsGroup.add(group);
+  animatedProps.push({ type: "float", mesh: core, baseY: 3.65, phase: x - z });
 }
 
 function createCastlePillar(x, y, z) {
@@ -482,7 +688,7 @@ function createCitadelBrazier(x, y, z) {
   bowl.castShadow = true;
   group.add(bowl);
 
-  const flameGeo = new THREE.ConeGeometry(0.36, 0.75, 7);
+  const flameGeo = new THREE.ConeGeometry(0.38, 0.78, 7);
   const flameMat = new THREE.MeshStandardMaterial({
     color: 0xfacc15,
     emissive: 0xea580c,
@@ -494,34 +700,36 @@ function createCitadelBrazier(x, y, z) {
 
   group.position.set(x, y, z);
   propsGroup.add(group);
+  animatedProps.push({ type: "flame", mesh: flame, baseY: 1.15, phase: x * 2 + z });
 }
 
 function createTallGrass(x, y, z, label, themeName = "fablewood") {
   const zoneGroup = new THREE.Group();
 
-  const grassGeo = new THREE.BoxGeometry(3.4, 0.22, 3.4);
+  const grassGeo = new THREE.BoxGeometry(3.5, 0.22, 3.5);
   const grassMat = new THREE.MeshBasicMaterial({ color: 0x84cc16, wireframe: true });
   const grass = new THREE.Mesh(grassGeo, grassMat);
   grass.position.y = 0.11;
   zoneGroup.add(grass);
 
   const bladeColor = themeName === "starlight" ? 0x38bdf8 : (themeName === "citadel" ? 0xa3e635 : 0x4ade80);
-  const bladeGeo = new THREE.ConeGeometry(0.12, 0.85, 4);
+  const bladeGeo = new THREE.ConeGeometry(0.13, 0.92, 4);
   const bladeMat = new THREE.MeshStandardMaterial({ color: bladeColor, roughness: 0.7 });
 
-  // Dense 6x6 cluster of blades across the grass patch
-  for (let gx = -1.35; gx <= 1.35; gx += 0.54) {
-    for (let gz = -1.35; gz <= 1.35; gz += 0.54) {
+  const blades = [];
+  for (let gx = -1.4; gx <= 1.4; gx += 0.46) {
+    for (let gz = -1.4; gz <= 1.4; gz += 0.46) {
       const jitterX = Math.sin(gx * 19 + gz * 7) * 0.12;
       const jitterZ = Math.cos(gx * 11 + gz * 23) * 0.12;
-      const heightScale = 0.7 + ((Math.abs(Math.sin(gx * 31 + gz * 13)) * 0.6));
+      const heightScale = 0.72 + (Math.abs(Math.sin(gx * 31 + gz * 13)) * 0.65);
       const blade = new THREE.Mesh(bladeGeo, bladeMat);
-      blade.position.set(gx + jitterX, 0.42 * heightScale, gz + jitterZ);
+      blade.position.set(gx + jitterX, 0.45 * heightScale, gz + jitterZ);
       blade.scale.set(1, heightScale, 1);
       blade.rotation.z = Math.sin(gx * 7 + gz * 5) * 0.18;
       blade.rotation.x = Math.cos(gx * 5 + gz * 9) * 0.18;
       blade.castShadow = true;
       zoneGroup.add(blade);
+      blades.push(blade);
     }
   }
 
@@ -529,6 +737,7 @@ function createTallGrass(x, y, z, label, themeName = "fablewood") {
   zoneGroup.userData = { type: "tallgrass", label };
   terrainGroup.add(zoneGroup);
   interactiveObjects.push(zoneGroup);
+  animatedProps.push({ type: "sway", blades, phase: x + z });
 }
 
 function createPetBillboard(pet) {
@@ -698,7 +907,7 @@ function setupEventListeners() {
   }
 }
 
-window.setBattleCooldown = function(ms = 3500) {
+window.setBattleCooldown = function(ms = 4000) {
   battleCooldownUntil = Date.now() + ms;
 };
 
@@ -707,15 +916,70 @@ function triggerEncounter(label) {
     console.warn("startWildBattle is not loaded yet.");
     return;
   }
-  battleCooldownUntil = Date.now() + 3000;
+  battleCooldownUntil = Date.now() + 4000;
   clearMovementInputs();
   window.startWildBattle(label);
+}
+
+function gatherResourceNode(obj) {
+  const now = Date.now();
+  const data = obj.userData || {};
+  if (data.nextAvailableAt && now < data.nextAvailableAt) return;
+
+  data.nextAvailableAt = now + 15000;
+  if (data.nodeMesh) {
+    data.nodeMesh.visible = false;
+  }
+
+  const acc = typeof window.getActiveAccount === "function" ? window.getActiveAccount() : null;
+  if (acc) {
+    if (data.kind === "orb") {
+      acc.captureOrbs = (typeof acc.captureOrbs === "number" ? acc.captureOrbs : 3) + 1;
+      if (typeof window.pushRealmChat === "function") {
+        window.pushRealmChat("System", `Gathered ${data.label || "Capture Shrine"} (+1 Capture Orb)!`);
+      }
+    } else {
+      const bonusCoins = 20;
+      acc.coins = (acc.coins || 0) + bonusCoins;
+      if (typeof window.pushRealmChat === "function") {
+        window.pushRealmChat("System", `Gathered ${data.label || "Gold Vein"} (+${bonusCoins} Pet Coins)!`);
+      }
+    }
+    if (typeof window.renderHUD === "function") window.renderHUD();
+    if (typeof window.saveState === "function") window.saveState();
+  }
+}
+
+function updateAnimatedProps() {
+  const now = Date.now();
+  animatedProps.forEach(item => {
+    if (item.type === "float" && item.mesh) {
+      item.mesh.position.y = item.baseY + Math.sin(worldClock * 1.8 + item.phase) * 0.16;
+      item.mesh.rotation.y += 0.025;
+    } else if (item.type === "flame" && item.mesh) {
+      const flicker = 0.88 + Math.sin(worldClock * 7.5 + item.phase) * 0.18;
+      item.mesh.scale.set(1, flicker, 1);
+    } else if (item.type === "sway" && Array.isArray(item.blades)) {
+      const wind = Math.sin(worldClock * 2.2 + item.phase) * 0.08;
+      item.blades.forEach((b, idx) => {
+        b.rotation.z = wind + Math.sin(idx) * 0.12;
+      });
+    }
+  });
+
+  interactiveObjects.forEach(obj => {
+    const data = obj.userData || {};
+    if (data.type === "resource" && data.nodeMesh && !data.nodeMesh.visible && now >= (data.nextAvailableAt || 0)) {
+      data.nodeMesh.visible = true;
+    }
+  });
 }
 
 function updatePlayer() {
   if (!playerMesh || !camera) return;
 
   worldClock += 0.04;
+  updateAnimatedProps();
 
   const modalOpen = Boolean(document.querySelector(".modal:not(.hidden)"));
   if (modalOpen) {
@@ -815,19 +1079,32 @@ function checkInteractions(manualTrigger = false) {
   let nearInteractable = false;
   const interactBtn = document.getElementById("btn-touch-interact");
   const now = Date.now();
+  const pressedInteract = keysPressed["f"] || window.triggeredInteract || manualTrigger;
 
   for (const obj of interactiveObjects) {
     const dist = playerMesh.position.distanceTo(obj.position);
-    if (dist < 2.3) {
+    const data = obj.userData || {};
+
+    if (data.type === "resource") {
+      const available = !data.nextAvailableAt || now >= data.nextAvailableAt;
+      if (dist < 2.5 && available) {
+        nearInteractable = true;
+        if (interactBtn) interactBtn.classList.remove("hidden");
+        if (pressedInteract) {
+          window.triggeredInteract = false;
+          keysPressed["f"] = false;
+          gatherResourceNode(obj);
+          break;
+        }
+      }
+    } else if (dist < 2.3) {
       nearInteractable = true;
       if (interactBtn) interactBtn.classList.remove("hidden");
 
       const steppedIntoWildZone = dist < 1.85 && now > battleCooldownUntil;
-      const pressedInteract = keysPressed["f"] || window.triggeredInteract || manualTrigger;
-
       if (steppedIntoWildZone || pressedInteract) {
         window.triggeredInteract = false;
-        triggerEncounter(obj.userData.label);
+        triggerEncounter(data.label);
         break;
       }
     }
