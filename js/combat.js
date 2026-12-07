@@ -11,6 +11,33 @@ function clearAiTimer() {
   }
 }
 
+function safeArtHtml(art, label) {
+  if (typeof window.renderArtHtml === "function") {
+    return window.renderArtHtml(art, label);
+  }
+  const value = art || "🐾";
+  if (typeof value === "string" && (value.startsWith("http") || value.startsWith("assets/") || value.includes("/"))) {
+    return `<img src="${value}" alt="${label || "Creature"}" />`;
+  }
+  return `<span>${value}</span>`;
+}
+
+function safeGrantXp(amount) {
+  if (typeof window.grantXp === "function") {
+    window.grantXp(amount);
+    return;
+  }
+  const char = typeof window.getActiveChar === "function" ? window.getActiveChar() : null;
+  if (char) {
+    char.xp = (char.xp || 0) + amount;
+    while (char.xp >= 100) {
+      char.xp -= 100;
+      char.level = (char.level || 1) + 1;
+      char.talentPoints = (char.talentPoints || 0) + 1;
+    }
+  }
+}
+
 function getPetRole(pet) {
   const roleText = String((pet && pet.role) || (pet && pet.archetype) || "").toLowerCase();
   if (roleText.includes("heal") || roleText.includes("support") || roleText.includes("medic")) {
@@ -27,26 +54,18 @@ function chooseAutonomousPetAbility(battle, acc, pet) {
   const enemyHpRatio = battle.enemyHp / Math.max(1, battle.enemyMaxHp);
   const role = getPetRole(pet);
 
-  // 1. Healer pet prioritizes healing when below 60% HP
   if (role === "healer" && hpRatio < 0.6 && acc.coins >= 15) {
     return "heal";
   }
-
-  // 2. Tank pet raises a shield when unshielded and enemy still has meaningful HP
   if (role === "tank" && battle.playerShield <= 0 && enemyHpRatio > 0.3 && acc.coins >= 10) {
     return "shield";
   }
-
-  // 3. Any pet can emergency-heal if critically low (< 30% HP) and coins allow
   if (hpRatio < 0.3 && acc.coins >= 15) {
     return "heal";
   }
-
-  // 4. Heavy strike if enemy isn't almost dead and coins allow
   if (enemyHpRatio > 0.22 && acc.coins >= 15) {
     return "heavy";
   }
-
   return "attack";
 }
 
@@ -73,12 +92,15 @@ function triggerCombatAnimation(targetEl, animClass, popupText, popupType) {
 
 window.startWildBattle = function(zoneLabel) {
   clearAiTimer();
-  const acc = getActiveAccount();
-  const char = getActiveChar();
-  const pet = getActivePet();
+  const acc = typeof window.getActiveAccount === "function" ? window.getActiveAccount() : null;
+  const char = typeof window.getActiveChar === "function" ? window.getActiveChar() : null;
+  const pet = typeof window.getActivePet === "function" ? window.getActivePet() : null;
   if (!acc || !char || !pet) return;
 
-  const themeCreatures = GAME_DATA.wildCreatures[char.theme] || GAME_DATA.wildCreatures.fablewood;
+  const themeCreatures = (window.GAME_DATA && window.GAME_DATA.wildCreatures && window.GAME_DATA.wildCreatures[char.theme]) ||
+    (window.GAME_DATA && window.GAME_DATA.wildCreatures && window.GAME_DATA.wildCreatures.fablewood) ||
+    [{ name: "Meadow Sprite", art: "🌿", role: "Striker", baseHp: 50, baseAtk: 8 }];
+
   const template = themeCreatures[Math.floor(Math.random() * themeCreatures.length)];
   const enemyMaxHp = template.baseHp + char.level * 12;
 
@@ -97,8 +119,11 @@ window.startWildBattle = function(zoneLabel) {
     log: `Encountered Lvl ${char.level} ${template.name} in ${zoneLabel}!`
   };
 
-  document.getElementById("battle-title").textContent = `⚔️ ${zoneLabel}`;
-  document.getElementById("modal-battle").classList.remove("hidden");
+  const titleEl = document.getElementById("battle-title");
+  if (titleEl) titleEl.textContent = `⚔️ ${zoneLabel}`;
+  const modalEl = document.getElementById("modal-battle");
+  if (modalEl) modalEl.classList.remove("hidden");
+
   renderBattleModal();
   scheduleAutonomousTurn();
 };
@@ -113,8 +138,8 @@ function scheduleAutonomousTurn() {
     if (!activeBattle || !autoAiEnabled || activeBattle.busy || activeBattle.enemyHp <= 0 || activeBattle.playerHp <= 0) {
       return;
     }
-    const acc = getActiveAccount();
-    const pet = getActivePet();
+    const acc = window.getActiveAccount();
+    const pet = window.getActivePet();
     const chosenMove = chooseAutonomousPetAbility(activeBattle, acc, pet);
     window.playerBattleAction(chosenMove, true);
   }, 750);
@@ -132,8 +157,10 @@ window.toggleAutoAi = function() {
 
 function renderBattleModal() {
   if (!activeBattle) return;
-  const pet = getActivePet();
+  const pet = window.getActivePet();
   const modal = document.getElementById("modal-battle");
+  if (!modal) return;
+
   const playerBox = modal.querySelector(".battle-player-box");
   const enemyBox = modal.querySelector(".battle-enemy-box");
 
@@ -141,51 +168,55 @@ function renderBattleModal() {
   const ePct = Math.max(0, Math.min(100, (activeBattle.enemyHp / activeBattle.enemyMaxHp) * 100));
   const shieldLabel = activeBattle.playerShield > 0 ? ` • 🛡️ ${activeBattle.playerShield}` : "";
 
-  playerBox.innerHTML = `
-    <div id="battle-player-sprite" class="battle-sprite">${renderArtHtml(pet.art, pet.name)}</div>
-    <div>
-      <h3>${pet.name}</h3>
-      <p>Lvl ${pet.level} • ${pet.role || "Companion"}${shieldLabel}</p>
-      <div class="hp-bar-wrap"><div class="hp-bar player-hp" style="width:${pPct}%"></div></div>
-      <small>HP: ${Math.max(0, activeBattle.playerHp)} / ${activeBattle.playerMaxHp}</small>
-    </div>
-  `;
+  if (playerBox) {
+    playerBox.innerHTML = `
+      <div id="battle-player-sprite" class="battle-sprite">${safeArtHtml(pet.art, pet.name)}</div>
+      <div>
+        <h3>${pet.name}</h3>
+        <p>Lvl ${pet.level} • ${pet.role || "Companion"}${shieldLabel}</p>
+        <div class="hp-bar-wrap"><div class="hp-bar player-hp" style="width:${pPct}%"></div></div>
+        <small>HP: ${Math.max(0, activeBattle.playerHp)} / ${activeBattle.playerMaxHp}</small>
+      </div>
+    `;
+  }
 
-  enemyBox.innerHTML = `
-    <div id="battle-enemy-sprite" class="battle-sprite">${renderArtHtml(activeBattle.enemyArt, activeBattle.enemyName)}</div>
-    <div>
-      <h3>${activeBattle.enemyName}</h3>
-      <p>Wild • ${activeBattle.enemyRole}</p>
-      <div class="hp-bar-wrap"><div class="hp-bar enemy-hp" style="width:${ePct}%"></div></div>
-      <small>HP: ${Math.max(0, activeBattle.enemyHp)} / ${activeBattle.enemyMaxHp}</small>
-    </div>
-  `;
+  if (enemyBox) {
+    enemyBox.innerHTML = `
+      <div id="battle-enemy-sprite" class="battle-sprite">${safeArtHtml(activeBattle.enemyArt, activeBattle.enemyName)}</div>
+      <div>
+        <h3>${activeBattle.enemyName}</h3>
+        <p>Wild • ${activeBattle.enemyRole}</p>
+        <div class="hp-bar-wrap"><div class="hp-bar enemy-hp" style="width:${ePct}%"></div></div>
+        <small>HP: ${Math.max(0, activeBattle.enemyHp)} / ${activeBattle.enemyMaxHp}</small>
+      </div>
+    `;
+  }
 
-  document.getElementById("battle-log").textContent = activeBattle.log;
+  const logEl = document.getElementById("battle-log");
+  if (logEl) logEl.textContent = activeBattle.log;
 
   const actionsEl = document.getElementById("battle-actions");
-  const disabledAttr = activeBattle.busy ? "disabled" : "";
-  actionsEl.innerHTML = `
-    <button class="btn-action" ${disabledAttr} onclick="playerBattleAction('attack', false)">⚔️ Attack</button>
-    <button class="btn-action" ${disabledAttr} onclick="playerBattleAction('heavy', false)">💥 Heavy Strike (15 Coins)</button>
-    <button class="btn-action" ${disabledAttr} onclick="playerBattleAction('heal', false)">💚 Pet Heal (15 Coins)</button>
-    <button class="btn-action" ${disabledAttr} onclick="playerBattleAction('shield', false)">🛡️ Guard (10 Coins)</button>
-    <button class="btn-small" ${disabledAttr} onclick="playerBattleAction('capture', false)">🔮 Capture</button>
-    <button class="btn-small" onclick="toggleAutoAi()">🤖 Auto AI: ${autoAiEnabled ? "ON" : "OFF"}</button>
-  `;
+  if (actionsEl) {
+    const disabledAttr = activeBattle.busy ? "disabled" : "";
+    actionsEl.innerHTML = `
+      <button class="btn-action" ${disabledAttr} onclick="playerBattleAction('attack', false)">⚔️ Attack</button>
+      <button class="btn-action" ${disabledAttr} onclick="playerBattleAction('heavy', false)">💥 Heavy Strike (15 Coins)</button>
+      <button class="btn-action" ${disabledAttr} onclick="playerBattleAction('heal', false)">💚 Pet Heal (15 Coins)</button>
+      <button class="btn-action" ${disabledAttr} onclick="playerBattleAction('shield', false)">🛡️ Guard (10 Coins)</button>
+      <button class="btn-small" ${disabledAttr} onclick="playerBattleAction('capture', false)">🔮 Capture</button>
+      <button class="btn-small" onclick="toggleAutoAi()">🤖 Auto AI: ${autoAiEnabled ? "ON" : "OFF"}</button>
+    `;
+  }
 }
 
 window.playerBattleAction = function(type, isAi = false) {
   if (!activeBattle || activeBattle.busy) return;
   clearAiTimer();
 
-  const acc = getActiveAccount();
-  const char = getActiveChar();
-  const pet = getActivePet();
+  const acc = window.getActiveAccount();
+  const char = window.getActiveChar();
+  const pet = window.getActivePet();
   const prefix = isAi ? "🤖 AI " : "";
-
-  const playerSprite = document.getElementById("battle-player-sprite");
-  const enemySprite = document.getElementById("battle-enemy-sprite");
 
   if (type === "capture") {
     activeBattle.busy = true;
@@ -208,8 +239,8 @@ window.playerBattleAction = function(type, isAi = false) {
       };
       acc.pets.push(capturedPet);
       activeBattle.log = `🎉 Captured ${activeBattle.enemyName}! Added to your Pet Sanctuary.`;
-      saveState();
-      renderHUD();
+      if (typeof window.saveState === "function") window.saveState();
+      if (typeof window.renderHUD === "function") window.renderHUD();
       finishBattleAfterDelay(true);
       return;
     } else {
@@ -218,9 +249,7 @@ window.playerBattleAction = function(type, isAi = false) {
     }
   } else if (type === "heal") {
     if (acc.coins < 15) {
-      if (isAi) {
-        return window.playerBattleAction("attack", true);
-      }
+      if (isAi) return window.playerBattleAction("attack", true);
       activeBattle.log = "Not enough Pet Coins for Pet Heal (needs 15).";
       renderBattleModal();
       return;
@@ -236,9 +265,7 @@ window.playerBattleAction = function(type, isAi = false) {
     triggerCombatAnimation(document.getElementById("battle-player-sprite"), "anim-heal", `+${actualHeal}`, "heal");
   } else if (type === "shield") {
     if (acc.coins < 10) {
-      if (isAi) {
-        return window.playerBattleAction("attack", true);
-      }
+      if (isAi) return window.playerBattleAction("attack", true);
       activeBattle.log = "Not enough Pet Coins for Guard (needs 10).";
       renderBattleModal();
       return;
@@ -253,9 +280,7 @@ window.playerBattleAction = function(type, isAi = false) {
   } else {
     const heavy = type === "heavy";
     if (heavy && acc.coins < 15) {
-      if (isAi) {
-        return window.playerBattleAction("attack", true);
-      }
+      if (isAi) return window.playerBattleAction("attack", true);
       activeBattle.log = "Not enough Pet Coins for Heavy Strike (needs 15).";
       renderBattleModal();
       return;
@@ -279,14 +304,14 @@ window.playerBattleAction = function(type, isAi = false) {
     }, 120);
   }
 
-  renderHUD();
-  saveState();
+  if (typeof window.renderHUD === "function") window.renderHUD();
+  if (typeof window.saveState === "function") window.saveState();
 
   if (activeBattle.enemyHp <= 0) {
     const coinReward = 25 + char.level * 5;
     const xpReward = 35 + char.level * 10;
     acc.coins += coinReward;
-    grantXp(xpReward);
+    safeGrantXp(xpReward);
     activeBattle.log += ` Victory! Earned +${coinReward} Pet Coins & +${xpReward} XP!`;
     renderBattleModal();
     finishBattleAfterDelay(true);
@@ -319,8 +344,8 @@ window.playerBattleAction = function(type, isAi = false) {
       triggerCombatAnimation(document.getElementById("battle-player-sprite"), "anim-shield", "BLOCKED", "shield");
     }
 
-    renderHUD();
-    saveState();
+    if (typeof window.renderHUD === "function") window.renderHUD();
+    if (typeof window.saveState === "function") window.saveState();
 
     if (activeBattle.playerHp <= 0) {
       activeBattle.log += ` ${pet.name} was knocked out—retreating to safety!`;
@@ -336,10 +361,11 @@ window.playerBattleAction = function(type, isAi = false) {
 function finishBattleAfterDelay(won) {
   clearAiTimer();
   setTimeout(() => {
-    document.getElementById("modal-battle").classList.add("hidden");
+    const modalEl = document.getElementById("modal-battle");
+    if (modalEl) modalEl.classList.add("hidden");
     activeBattle = null;
-    if (typeof buildThemeWorld === "function") {
-      buildThemeWorld();
+    if (typeof window.buildThemeWorld === "function") {
+      window.buildThemeWorld();
     }
   }, won ? 1300 : 1200);
 }
@@ -347,5 +373,6 @@ function finishBattleAfterDelay(won) {
 window.fleeBattle = function() {
   clearAiTimer();
   activeBattle = null;
-  document.getElementById("modal-battle").classList.add("hidden");
+  const modalEl = document.getElementById("modal-battle");
+  if (modalEl) modalEl.classList.add("hidden");
 };
