@@ -2,23 +2,6 @@
 
 let activeBattle = null;
 
-const WILD_POOL = {
-  fablewood: [
-    { species: "Bramble Sprite", role: "Ranged", art: "🧚" },
-    { species: "Grove Badger", role: "Tank", art: "🦡" },
-    { species: " Dewdrop Toad", role: "Healer", art: "🐸" }
-  ],
-  starlight: [
-    { species: "Void Crawler", role: "Melee", art: "🪲" },
-    { species: "Pulse Drone", role: "Ranged", art: "🛰️" },
-    { species: "Shield Slime", role: "Tank", art: "🫧" }
-  ],
-  citadel: [
-    { species: "Runic Construct", role: "Tank", art: "🗿" },
-    { species: "Shadow Stalker", role: "Melee", art: "🐈‍⬛" }
-  ]
-};
-
 function getPetCombatStats(pet, char, acc) {
   const charTalents = char.talents || {};
   const petTalents = pet.talents || {};
@@ -84,7 +67,8 @@ function startWildBattle(zoneLabel = "Wild Zone") {
     ? (char.theme === "starlight" ? "fablewood" : "starlight")
     : char.theme;
 
-  const candidates = WILD_POOL[poolTheme] || WILD_POOL.fablewood;
+  const themeObj = GAME_DATA.themes[poolTheme] || GAME_DATA.themes.fablewood;
+  const candidates = themeObj.wildPool || themeObj.starterPets;
   const template = candidates[Math.floor(Math.random() * candidates.length)];
   const enemyLevel = Math.max(1, pet.level + Math.floor(Math.random() * 2) - (pet.level > 1 ? 1 : 0));
   const enemyMaxHp = 45 + enemyLevel * 10;
