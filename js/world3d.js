@@ -1,14 +1,26 @@
-// Pathbound 3D World Engine (Three.js + Roblox Tablet Controls)
+// Pathbound 3D World Engine (Three.js + WoW-Style Movement & Camera)
 
 let scene, camera, renderer;
 let playerMesh, petSpriteMesh;
 let terrainGroup, interactiveObjects = [];
 let keysPressed = {};
 let isDraggingCamera = false;
+let dragButton = 0;
 let previousMousePosition = { x: 0, y: 0 };
+let playerYaw = 0;
+let moveVelocity = 0;
 let cameraAngle = 0;
 let cameraDist = 8;
 let cameraHeight = 4;
+
+window.touchMoveVector = window.touchMoveVector || { x: 0, y: 0 };
+
+function clearMovementInputs() {
+  keysPressed = {};
+  window.touchMoveVector = { x: 0, y: 0 };
+  moveVelocity = 0;
+  isDraggingCamera = false;
+}
 
 function init3DWorld() {
   const container = document.getElementById("world-container");
@@ -76,6 +88,9 @@ function buildThemeWorld() {
     playerMesh.position.set(0, 0.8, 0);
     playerMesh.castShadow = true;
   }
+  playerYaw = 0;
+  moveVelocity = 0;
+  playerMesh.rotation.y = playerYaw;
   scene.add(playerMesh);
 
   if (hasUser) {
@@ -213,26 +228,44 @@ function createPetBillboard(pet) {
 
 function setupEventListeners() {
   window.addEventListener("keydown", e => {
+    if (e.target && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
     keysPressed[e.key.toLowerCase()] = true;
   });
+
   window.addEventListener("keyup", e => {
     keysPressed[e.key.toLowerCase()] = false;
+  });
+
+  window.addEventListener("blur", clearMovementInputs);
+
+  document.addEventListener("contextmenu", e => {
+    if (e.target.closest(".modal:not(.hidden)") || e.target.closest("input, textarea, select")) return;
+    e.preventDefault();
   });
 
   const camZone = document.getElementById("camera-touch-zone");
   if (camZone) {
     camZone.addEventListener("touchstart", e => {
+      if (!e.touches || !e.touches.length) return;
       isDraggingCamera = true;
       previousMousePosition = { x: e.touches[0].clientX, y: e.touches[0].clientY };
     }, { passive: true });
+
     camZone.addEventListener("touchmove", e => {
-      if (!isDraggingCamera) return;
+      if (!isDraggingCamera || !e.touches || !e.touches.length) return;
       const dx = e.touches[0].clientX - previousMousePosition.x;
       cameraAngle -= dx * 0.008;
       previousMousePosition = { x: e.touches[0].clientX, y: e.touches[0].clientY };
     }, { passive: true });
+
     camZone.addEventListener("touchend", () => {
       isDraggingCamera = false;
+      window.touchMoveVector = { x: 0, y: 0 };
+    });
+
+    camZone.addEventListener("touchcancel", () => {
+      isDraggingCamera = false;
+      window.touchMoveVector = { x: 0, y: 0 };
     });
   }
 
@@ -240,6 +273,7 @@ function setupEventListeners() {
     if (e.button !== 0 && e.button !== 2) return;
     if (e.target.closest(".modal:not(.hidden)") || e.target.closest("input, textarea, select, button")) return;
     isDraggingCamera = true;
+    dragButton = e.button;
     previousMousePosition = { x: e.clientX, y: e.clientY };
   });
 
@@ -247,7 +281,10 @@ function setupEventListeners() {
     if (!isDraggingCamera) return;
     const dx = e.clientX - previousMousePosition.x;
     const dy = e.clientY - previousMousePosition.y;
-    cameraAngle -= dx * 0.008;
+    cameraAngle -= dx * 0.007;
+    if (dragButton === 2) {
+      playerYaw -= dx * 0.007;
+    }
     cameraHeight = Math.max(1.8, Math.min(11, cameraHeight + dy * 0.03));
     previousMousePosition = { x: e.clientX, y: e.clientY };
   });
@@ -273,39 +310,57 @@ function setupEventListeners() {
 function updatePlayer() {
   if (!playerMesh || !camera) return;
 
-  const speed = 0.08;
-  let moveX = 0;
-  let moveZ = 0;
-
-  if (keysPressed["w"] || keysPressed["arrowup"]) moveZ -= 1;
-  if (keysPressed["s"] || keysPressed["arrowdown"]) moveZ += 1;
-  if (keysPressed["a"] || keysPressed["arrowleft"]) moveX -= 1;
-  if (keysPressed["d"] || keysPressed["arrowright"]) moveX += 1;
-
-  if (window.touchMoveVector && (window.touchMoveVector.x !== 0 || window.touchMoveVector.y !== 0)) {
-    moveX += window.touchMoveVector.x;
-    moveZ += window.touchMoveVector.y;
+  const modalOpen = Boolean(document.querySelector(".modal:not(.hidden)"));
+  if (modalOpen) {
+    moveVelocity = 0;
+    return;
   }
 
-  if (moveX !== 0 || moveZ !== 0) {
-    const angle = Math.atan2(moveX, moveZ) + cameraAngle;
-    playerMesh.position.x += Math.sin(angle) * speed;
-    playerMesh.position.z += Math.cos(angle) * speed;
+  const maxSpeed = 0.095;
+  const turnSpeed = 0.045;
+
+  const forwardInput =
+    (keysPressed["w"] || keysPressed["arrowup"] ? 1 : 0) -
+    (keysPressed["s"] || keysPressed["arrowdown"] ? 1 : 0) -
+    (window.touchMoveVector ? window.touchMoveVector.y : 0);
+
+  const turnInput =
+    (keysPressed["a"] || keysPressed["arrowleft"] ? 1 : 0) -
+    (keysPressed["d"] || keysPressed["arrowright"] ? 1 : 0) -
+    (window.touchMoveVector ? window.touchMoveVector.x : 0);
+
+  if (turnInput !== 0) {
+    playerYaw += turnInput * turnSpeed;
+  }
+
+  const targetVelocity = Math.max(-maxSpeed, Math.min(maxSpeed, forwardInput * maxSpeed));
+  moveVelocity += (targetVelocity - moveVelocity) * 0.22;
+  if (Math.abs(moveVelocity) < 0.001 && targetVelocity === 0) {
+    moveVelocity = 0;
+  }
+
+  playerMesh.rotation.y = playerYaw;
+
+  if (moveVelocity !== 0) {
+    playerMesh.position.x += Math.sin(playerYaw) * moveVelocity;
+    playerMesh.position.z += Math.cos(playerYaw) * moveVelocity;
 
     playerMesh.position.x = Math.max(-38, Math.min(38, playerMesh.position.x));
     playerMesh.position.z = Math.max(-38, Math.min(38, playerMesh.position.z));
   }
 
   if (petSpriteMesh) {
+    const backX = -Math.sin(playerYaw) * 1.4;
+    const backZ = -Math.cos(playerYaw) * 1.4;
     petSpriteMesh.position.set(
-      playerMesh.position.x - 1.2,
+      playerMesh.position.x + backX,
       playerMesh.position.y + 0.6,
-      playerMesh.position.z + 1.2
+      playerMesh.position.z + backZ
     );
   }
 
-  const camX = playerMesh.position.x + Math.sin(cameraAngle) * cameraDist;
-  const camZ = playerMesh.position.z + Math.cos(cameraAngle) * cameraDist;
+  const camX = playerMesh.position.x - Math.sin(playerYaw + cameraAngle * 0.35) * cameraDist;
+  const camZ = playerMesh.position.z - Math.cos(playerYaw + cameraAngle * 0.35) * cameraDist;
   camera.position.set(camX, playerMesh.position.y + cameraHeight, camZ);
   camera.lookAt(playerMesh.position.x, playerMesh.position.y + 0.8, playerMesh.position.z);
 
@@ -324,6 +379,7 @@ function checkInteractions() {
       if (interactBtn) interactBtn.classList.remove("hidden");
       if (keysPressed["e"] || window.triggeredInteract) {
         window.triggeredInteract = false;
+        clearMovementInputs();
         if (typeof startWildBattle === "function") {
           startWildBattle(obj.userData.label);
         }
@@ -359,6 +415,7 @@ window.addEventListener("DOMContentLoaded", () => {
 });
 
 window.onModalOpened = function(modalId) {
+  clearMovementInputs();
   if (modalId === "modal-chars") {
     renderCharacterSlots();
   }
