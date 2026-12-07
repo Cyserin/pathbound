@@ -13,6 +13,16 @@ const GAME_DATA = {
         { species: "Ember Fox", role: "Melee", art: "🦊" },
         { species: "Acorn Dragon", role: "Ranged", art: "🐉" },
         { species: "Moss Axolotl", role: "Healer", art: "🦎" }
+      ],
+      wildPool: [
+        { species: "Ember Fox", role: "Melee", art: "🦊" },
+        { species: "Acorn Dragon", role: "Ranged", art: "🐉" },
+        { species: "Moss Axolotl", role: "Healer", art: "🦎" },
+        { species: "Bramble Sprite", role: "Ranged", art: "🧚" },
+        { species: "Grove Badger", role: "Tank", art: "🦡" },
+        { species: "Dewdrop Toad", role: "Healer", art: "🐸" },
+        { species: "Lantern Owl", role: "Ranged", art: "🦉" },
+        { species: "Honeycomb Bear", role: "Tank", art: "🐻" }
       ]
     },
     starlight: {
@@ -26,6 +36,16 @@ const GAME_DATA = {
         { species: "Rover Bot", role: "Tank", art: "🤖" },
         { species: "Nebula Blob", role: "Healer", art: "👾" },
         { species: "Astro Gecko", role: "Ranged", art: "🛸" }
+      ],
+      wildPool: [
+        { species: "Rover Bot", role: "Tank", art: "🤖" },
+        { species: "Nebula Blob", role: "Healer", art: "👾" },
+        { species: "Astro Gecko", role: "Ranged", art: "🛸" },
+        { species: "Void Crawler", role: "Melee", art: "🪲" },
+        { species: "Pulse Drone", role: "Ranged", art: "🛰️" },
+        { species: "Shield Slime", role: "Tank", art: "🫧" },
+        { species: "Comet Lynx", role: "Melee", art: "🐆" },
+        { species: "Chrono Jelly", role: "Healer", art: "🪼" }
       ]
     },
     citadel: {
@@ -38,6 +58,13 @@ const GAME_DATA = {
       starterPets: [
         { species: "Valorguard Gryphon", role: "Tank", art: "🦁" },
         { species: "Runeforge Wolf", role: "Melee", art: "🐺" }
+      ],
+      wildPool: [
+        { species: "Valorguard Gryphon", role: "Tank", art: "🦁" },
+        { species: "Runeforge Wolf", role: "Melee", art: "🐺" },
+        { species: "Runic Construct", role: "Tank", art: "🗿" },
+        { species: "Shadow Stalker", role: "Melee", art: "🐈‍⬛" },
+        { species: "Astral Phoenix", role: "Healer", art: "🦅" }
       ]
     }
   },
