@@ -4,7 +4,7 @@ let activeBattle = null;
 let autoAiEnabled = true;
 let aiTurnTimer = null;
 
-const CAPTURE_HP_THRESHOLD = 0.5; // Wild pet must be at or below 50% HP to capture
+const CAPTURE_HP_THRESHOLD = 0.5;
 
 function clearAiTimer() {
   if (aiTurnTimer) {
