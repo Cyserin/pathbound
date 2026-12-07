@@ -75,6 +75,11 @@ button:active { transform: scale(0.96); }
 #joystick-stick { width: 46px; height: 46px; border-radius: 50%; background: rgba(255,255,255,0.75); position: absolute; top: 30px; left: 30px; }
 .action-buttons-right { position: absolute; bottom: 28px; right: 24px; display: flex; gap: 14px; pointer-events: auto; }
 .touch-circle { width: 64px; height: 64px; border-radius: 50%; background: rgba(255,255,255,0.2); border: 2px solid rgba(255,255,255,0.5); color: #fff; font-size: 1.4rem; }
+.touch-circle.zoom {
+  background: rgba(15, 23, 42, 0.72);
+  border-color: var(--accent);
+  font-size: 1.2rem;
+}
 .touch-circle.interact { background: var(--accent); color: #111; }
 
 /* DEV & REALM CHAT */
