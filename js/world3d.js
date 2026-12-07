@@ -1,4 +1,4 @@
-// Pathbound 3D World Engine (Three.js + Classic WoW Mouse/Strafe Controls)
+// Pathbound 3D World Engine (Three.js + Classic WoW Mouse/Strafe & Zoom Controls)
 
 let scene, camera, renderer;
 let playerMesh, petSpriteMesh;
@@ -11,6 +11,7 @@ let playerYaw = 0;
 let cameraOrbitYaw = 0;
 let cameraPitch = 0.45;
 let cameraDist = 8;
+let targetCameraDist = 8;
 let forwardVelocity = 0;
 let strafeVelocity = 0;
 
@@ -291,13 +292,11 @@ function setupEventListeners() {
     const dy = e.clientY - previousMousePosition.y;
 
     if (isDraggingLeft) {
-      // Left mouse drag orbits the camera freely without turning character
       cameraOrbitYaw -= dx * 0.007;
       cameraPitch = Math.max(0.15, Math.min(1.25, cameraPitch + dy * 0.006));
     }
 
     if (isDraggingRight) {
-      // Right mouse drag steers character facing direction and keeps camera behind
       playerYaw -= dx * 0.007;
       cameraOrbitYaw = 0;
       cameraPitch = Math.max(0.15, Math.min(1.25, cameraPitch + dy * 0.006));
@@ -310,6 +309,21 @@ function setupEventListeners() {
     if (e.button === 0) isDraggingLeft = false;
     if (e.button === 2) isDraggingRight = false;
   });
+
+  window.addEventListener("wheel", e => {
+    if (e.target.closest(".modal:not(.hidden)") || e.target.closest("input, textarea, select")) return;
+    e.preventDefault();
+    targetCameraDist = Math.max(4, Math.min(20, targetCameraDist + e.deltaY * 0.008));
+  }, { passive: false });
+
+  const zoomBtn = document.getElementById("btn-touch-zoom");
+  if (zoomBtn) {
+    zoomBtn.addEventListener("click", () => {
+      const zoomSteps = [5, 9, 14, 19];
+      const nextStep = zoomSteps.find(d => d > targetCameraDist + 0.5) ?? zoomSteps[0];
+      targetCameraDist = nextStep;
+    });
+  }
 
   const jumpBtn = document.getElementById("btn-touch-jump");
   if (jumpBtn) {
@@ -347,7 +361,6 @@ function updatePlayer() {
     (keysPressed["a"] || keysPressed["arrowleft"] ? 1 : 0) -
     (keysPressed["d"] || keysPressed["arrowright"] ? 1 : 0);
 
-  // Q = Strafe Left, E = Strafe Right
   const strafeInput =
     (keysPressed["q"] ? 1 : 0) -
     (keysPressed["e"] ? 1 : 0) -
@@ -368,8 +381,6 @@ function updatePlayer() {
 
   playerMesh.rotation.y = playerYaw;
 
-  // Forward vector: (sin(playerYaw), cos(playerYaw))
-  // Right vector in Three.js Y-up: (cos(playerYaw), -sin(playerYaw)); Left is (-cos(playerYaw), sin(playerYaw))
   const fwdX = Math.sin(playerYaw);
   const fwdZ = Math.cos(playerYaw);
   const leftX = -Math.cos(playerYaw);
@@ -393,6 +404,7 @@ function updatePlayer() {
     );
   }
 
+  cameraDist += (targetCameraDist - cameraDist) * 0.18;
   const totalYaw = playerYaw + cameraOrbitYaw;
   const horizDist = Math.cos(cameraPitch) * cameraDist;
   const vertDist = Math.sin(cameraPitch) * cameraDist;
