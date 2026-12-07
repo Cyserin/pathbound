@@ -13,28 +13,30 @@ let cameraHeight = 4;
 function init3DWorld() {
   const container = document.getElementById("world-container");
   const canvas = document.getElementById("game-canvas");
+  if (!container || !canvas || typeof THREE === "undefined") return;
 
   scene = new THREE.Scene();
   scene.background = new THREE.Color(0x87ceeb);
 
-  camera = new THREE.PerspectiveCamera(60, container.clientWidth / container.clientHeight, 0.1, 1000);
+  const width = Math.max(1, container.clientWidth);
+  const height = Math.max(1, container.clientHeight);
+
+  camera = new THREE.PerspectiveCamera(60, width / height, 0.1, 1000);
 
   renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
-  renderer.setSize(container.clientWidth, container.clientHeight);
+  renderer.setSize(width, height);
   renderer.shadowMap.enabled = true;
 
-  // Lighting
-  const ambientLight = new THREE.AmbientLight(0xffffff, 0.6);
+  const ambientLight = new THREE.AmbientLight(0xffffff, 0.7);
   scene.add(ambientLight);
 
-  const dirLight = new THREE.DirectionalLight(0xffffff, 0.8);
+  const dirLight = new THREE.DirectionalLight(0xffffff, 0.85);
   dirLight.position.set(10, 20, 10);
   dirLight.castShadow = true;
   scene.add(dirLight);
 
   buildThemeWorld();
   setupEventListeners();
-
   animate();
 }
 
@@ -44,12 +46,13 @@ function buildThemeWorld() {
   terrainGroup = new THREE.Group();
   interactiveObjects = [];
 
-  const char = currentUserId ? getActiveChar() : { theme: "fablewood" };
-  const themeData = GAME_DATA.themes[char.theme] || GAME_DATA.themes.fablewood;
+  const hasUser = Boolean(currentUserId && appState && appState.accounts && appState.accounts[currentUserId]);
+  const char = hasUser ? getActiveChar() : { theme: "fablewood", peltStyle: "wolf" };
+  const themeName = char && char.theme ? char.theme : "fablewood";
+  const themeData = GAME_DATA.themes[themeName] || GAME_DATA.themes.fablewood;
 
   scene.background.setHex(themeData.skyColor);
 
-  // Ground Plane
   const groundGeo = new THREE.PlaneGeometry(80, 80);
   const groundMat = new THREE.MeshStandardMaterial({ color: themeData.groundColor, roughness: 0.8 });
   const ground = new THREE.Mesh(groundGeo, groundMat);
@@ -57,18 +60,17 @@ function buildThemeWorld() {
   ground.receiveShadow = true;
   terrainGroup.add(ground);
 
-  // Rebuild Player Avatar Mesh for Active Theme
   if (playerMesh) {
     scene.remove(playerMesh);
     playerMesh = null;
   }
 
-  if (char.theme === "citadel") {
-    playerMesh = createBeastKinAvatar();
+  if (themeName === "citadel") {
+    playerMesh = createBeastKinAvatar(char ? char.peltStyle : "wolf");
   } else {
     const playerGeo = new THREE.BoxGeometry(0.8, 1.6, 0.8);
     const playerMat = new THREE.MeshStandardMaterial({
-      color: char.theme === "starlight" ? 0x38bdf8 : 0x3b82f6
+      color: themeName === "starlight" ? 0x38bdf8 : 0x3b82f6
     });
     playerMesh = new THREE.Mesh(playerGeo, playerMat);
     playerMesh.position.set(0, 0.8, 0);
@@ -76,17 +78,15 @@ function buildThemeWorld() {
   }
   scene.add(playerMesh);
 
-  // Companion Pet Billboard Sprite
-  if (currentUserId) {
+  if (hasUser) {
     createPetBillboard(getActivePet());
   }
 
-  // Build Theme-Specific Props + Tall Grass Patch
-  if (char.theme === "fablewood") {
+  if (themeName === "fablewood") {
     createTree(-6, 0, -6);
     createTree(6, 0, -8);
     createTallGrass(4, 0, 4, "Tall Meadow Grass (Wild Battle Zone)");
-  } else if (char.theme === "starlight") {
+  } else if (themeName === "starlight") {
     createSciFiConsole(-5, 0, -5);
     createTallGrass(4, 0, 4, "Plasma Nebula Cloud (Wild Encounter)");
   } else {
@@ -98,21 +98,17 @@ function buildThemeWorld() {
   scene.add(terrainGroup);
 }
 
-function createBeastKinAvatar() {function createBeastKinAvatar() {
+function createBeastKinAvatar(peltStyle = "wolf") {
   const group = new THREE.Group();
-  const char = getActiveChar();
-  const style = char.peltStyle || "wolf";
 
-  // Color schemes for different beast pelts
   const styles = {
-    wolf: { body: 0x27272a, pelt: 0xb45309, trim: 0xeab308, ear: 0xd6d3d1 },
-    gryphon: { body: 0x1e293b, pelt: 0x38bdf8, trim: 0xf59e0b, ear: 0x38bdf8 },
-    bear: { body: 0x292524, pelt: 0x78350f, trim: 0xd97706, ear: 0x44403c },
-    shadow: { body: 0x09090b, pelt: 0x581c87, trim: 0xa855f7, ear: 0x3f3f46 }
+    wolf: { body: 0x27272a, pelt: 0xb45309, trim: 0xeab308 },
+    gryphon: { body: 0x1e293b, pelt: 0x38bdf8, trim: 0xf59e0b },
+    bear: { body: 0x292524, pelt: 0x78350f, trim: 0xd97706 },
+    shadow: { body: 0x09090b, pelt: 0x581c87, trim: 0xa855f7 }
   };
-  const cfg = styles[style] || styles.wolf;
+  const cfg = styles[peltStyle] || styles.wolf;
 
-  // Armored Torso
   const bodyGeo = new THREE.BoxGeometry(0.85, 1.25, 0.55);
   const bodyMat = new THREE.MeshStandardMaterial({ color: cfg.body, roughness: 0.6 });
   const body = new THREE.Mesh(bodyGeo, bodyMat);
@@ -120,7 +116,6 @@ function createBeastKinAvatar() {function createBeastKinAvatar() {
   body.castShadow = true;
   group.add(body);
 
-  // Animal Pelt Shoulder Mantle
   const peltGeo = new THREE.BoxGeometry(1.15, 0.42, 0.75);
   const peltMat = new THREE.MeshStandardMaterial({ color: cfg.pelt, roughness: 0.9 });
   const pelt = new THREE.Mesh(peltGeo, peltMat);
@@ -128,7 +123,6 @@ function createBeastKinAvatar() {function createBeastKinAvatar() {
   pelt.castShadow = true;
   group.add(pelt);
 
-  // Head
   const headGeo = new THREE.BoxGeometry(0.65, 0.65, 0.65);
   const headMat = new THREE.MeshStandardMaterial({ color: 0xd6d3d1 });
   const head = new THREE.Mesh(headGeo, headMat);
@@ -136,7 +130,6 @@ function createBeastKinAvatar() {function createBeastKinAvatar() {
   head.castShadow = true;
   group.add(head);
 
-  // Animal Ears / Crest
   const earGeo = new THREE.ConeGeometry(0.16, 0.4, 6);
   const earMat = new THREE.MeshStandardMaterial({ color: cfg.trim });
 
@@ -196,7 +189,10 @@ function createTallGrass(x, y, z, label) {
 }
 
 function createPetBillboard(pet) {
-  if (petSpriteMesh) scene.remove(petSpriteMesh);
+  if (petSpriteMesh) {
+    scene.remove(petSpriteMesh);
+    petSpriteMesh = null;
+  }
   if (!pet) return;
 
   const canvas = document.createElement("canvas");
@@ -216,24 +212,32 @@ function createPetBillboard(pet) {
 }
 
 function setupEventListeners() {
-  window.addEventListener("keydown", e => keysPressed[e.key.toLowerCase()] = true);
-  window.addEventListener("keyup", e => keysPressed[e.key.toLowerCase()] = false);
+  window.addEventListener("keydown", e => {
+    keysPressed[e.key.toLowerCase()] = true;
+  });
+  window.addEventListener("keyup", e => {
+    keysPressed[e.key.toLowerCase()] = false;
+  });
 
   const camZone = document.getElementById("camera-touch-zone");
-  camZone.addEventListener("touchstart", e => {
-    isDraggingCamera = true;
-    previousMousePosition = { x: e.touches[0].clientX, y: e.touches[0].clientY };
-  }, { passive: true });
-  camZone.addEventListener("touchmove", e => {
-    if (!isDraggingCamera) return;
-    const dx = e.touches[0].clientX - previousMousePosition.x;
-    cameraAngle -= dx * 0.008;
-    previousMousePosition = { x: e.touches[0].clientX, y: e.touches[0].clientY };
-  }, { passive: true });
-  camZone.addEventListener("touchend", () => isDraggingCamera = false);
+  if (camZone) {
+    camZone.addEventListener("touchstart", e => {
+      isDraggingCamera = true;
+      previousMousePosition = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+    }, { passive: true });
+    camZone.addEventListener("touchmove", e => {
+      if (!isDraggingCamera) return;
+      const dx = e.touches[0].clientX - previousMousePosition.x;
+      cameraAngle -= dx * 0.008;
+      previousMousePosition = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+    }, { passive: true });
+    camZone.addEventListener("touchend", () => {
+      isDraggingCamera = false;
+    });
+  }
 
   window.addEventListener("mousedown", e => {
-    if (e.target.tagName === "CANVAS") {
+    if (e.target && e.target.id === "game-canvas") {
       isDraggingCamera = true;
       previousMousePosition = { x: e.clientX, y: e.clientY };
     }
@@ -244,20 +248,26 @@ function setupEventListeners() {
     cameraAngle -= dx * 0.008;
     previousMousePosition = { x: e.clientX, y: e.clientY };
   });
-  window.addEventListener("mouseup", () => isDraggingCamera = false);
-
-  document.getElementById("btn-touch-jump").addEventListener("click", () => {
-    checkInteractions();
+  window.addEventListener("mouseup", () => {
+    isDraggingCamera = false;
   });
 
-  document.getElementById("btn-touch-interact").addEventListener("click", () => {
-    window.triggeredInteract = true;
-    checkInteractions();
-  });
+  const jumpBtn = document.getElementById("btn-touch-jump");
+  if (jumpBtn) {
+    jumpBtn.addEventListener("click", () => checkInteractions());
+  }
+
+  const interactBtn = document.getElementById("btn-touch-interact");
+  if (interactBtn) {
+    interactBtn.addEventListener("click", () => {
+      window.triggeredInteract = true;
+      checkInteractions();
+    });
+  }
 }
 
 function updatePlayer() {
-  if (!playerMesh) return;
+  if (!playerMesh || !camera) return;
 
   const speed = 0.08;
   let moveX = 0;
@@ -301,36 +311,43 @@ function updatePlayer() {
 function checkInteractions() {
   if (!playerMesh) return;
   let nearInteractable = false;
+  const interactBtn = document.getElementById("btn-touch-interact");
 
   interactiveObjects.forEach(obj => {
     const dist = playerMesh.position.distanceTo(obj.position);
     if (dist < 2.5) {
       nearInteractable = true;
-      document.getElementById("btn-touch-interact").classList.remove("hidden");
+      if (interactBtn) interactBtn.classList.remove("hidden");
       if (keysPressed["e"] || window.triggeredInteract) {
         window.triggeredInteract = false;
-        alert(`⚡ Encounter Triggered in ${obj.userData.label}! (Turn-based battle simulation starting...)`);
+        if (typeof startWildBattle === "function") {
+          startWildBattle(obj.userData.label);
+        }
       }
     }
   });
 
-  if (!nearInteractable) {
-    document.getElementById("btn-touch-interact").classList.add("hidden");
+  if (!nearInteractable && interactBtn) {
+    interactBtn.classList.add("hidden");
   }
 }
 
 function animate() {
   requestAnimationFrame(animate);
   updatePlayer();
-  renderer.render(scene, camera);
+  if (renderer && scene && camera) {
+    renderer.render(scene, camera);
+  }
 }
 
 window.addEventListener("resize", () => {
   const container = document.getElementById("world-container");
-  if (!container || !renderer) return;
-  camera.aspect = container.clientWidth / container.clientHeight;
+  if (!container || !renderer || !camera) return;
+  const width = Math.max(1, container.clientWidth);
+  const height = Math.max(1, container.clientHeight);
+  camera.aspect = width / height;
   camera.updateProjectionMatrix();
-  renderer.setSize(container.clientWidth, container.clientHeight);
+  renderer.setSize(width, height);
 });
 
 window.addEventListener("DOMContentLoaded", () => {
@@ -346,6 +363,7 @@ window.onModalOpened = function(modalId) {
 function renderCharacterSlots() {
   const acc = getActiveAccount();
   const list = document.getElementById("character-slots-list");
+  if (!acc || !list) return;
   list.innerHTML = "";
 
   for (let i = 0; i < 3; i++) {
@@ -387,7 +405,8 @@ window.switchCharacterSlot = function(index) {
       freeResets: 1,
       resetCost: 100,
       activePetUid: acc.pets[0].uid,
-      equippedSets: {}
+      equippedSets: {},
+      peltStyle: "wolf"
     };
   }
   acc.activeSlotIndex = index;
