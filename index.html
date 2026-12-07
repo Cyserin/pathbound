@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Pathbound — 3D Critter &amp; Chore Realm</title>
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body class="theme-fablewood">
+
+  <!-- TOP HUD BAR -->
+  <header id="top-hud" class="hud-bar">
+    <div class="hud-left">
+      <button id="btn-switch-profile" class="btn-pill">Switch Profile</button>
+      <div class="char-badge">
+        <span id="hud-char-name">Hero</span>
+        <span id="hud-char-meta" class="sub-tag">Lvl 1 • Beastmaster</span>
+      </div>
+    </div>
+
+    <div class="hud-center">
+      <div class="stat-chip coins" title="Account-Wide Pet Coins">
+        🪙 <span id="hud-coins">0</span>
+      </div>
+      <div id="hud-allowance-box" class="stat-chip allowance" title="Monthly Real Allowance">
+        💵 $<span id="hud-allowance">0.00</span>
+      </div>
+      <div id="hud-boost-badge" class="stat-chip boost hidden">⚡ 2x Loot Active</div>
+    </div>
+
+    <div class="hud-right">
+      <button class="nav-btn" data-modal="modal-chars">👤 Slots</button>
+      <button class="nav-btn" data-modal="modal-talents">🌳 Talents</button>
+      <button class="nav-btn" data-modal="modal-pets">🐾 Pets</button>
+      <button class="nav-btn" data-modal="modal-chores">📜 Chores</button>
+      <button class="nav-btn" data-modal="modal-shop">🏪 Shop</button>
+      <button id="btn-gm-panel" class="nav-btn gm-only hidden" data-modal="modal-gm">🛡️ GM Forge</button>
+    </div>
+  </header>
+
+  <!-- 3D WORLD VIEWPORT -->
+  <main id="world-container">
+    <canvas id="game-canvas"></canvas>
+
+    <!-- ROBLOX-STYLE TABLET CONTROLS OVERLAY -->
+    <div id="touch-controls">
+      <div id="joystick-zone">
+        <div id="joystick-base" class="hidden">
+          <div id="joystick-stick"></div>
+        </div>
+      </div>
+      <div id="camera-touch-zone"></div>
+      <div class="action-buttons-right">
+        <button id="btn-touch-interact" class="touch-circle interact hidden">!</button>
+        <button id="btn-touch-jump" class="touch-circle jump">▲</button>
+      </div>
+    </div>
+
+    <!-- GLOBAL DEVELOPER / DAD BROADCAST CHAT -->
+    <aside id="dev-chat-box" class="dev-chat">
+      <div class="dev-chat-header">
+        <span>📢 Pathbound Dev &amp; Realm Chat</span>
+        <button id="btn-toggle-chat">_</button>
+      </div>
+      <div id="dev-chat-messages" class="dev-chat-log"></div>
+      <form id="dev-chat-form" class="dev-chat-input">
+        <input type="text" id="chat-input-text" placeholder="Message the realm..." maxlength="140" required />
+        <button type="submit">Send</button>
+      </form>
+    </aside>
+  </main>
+
+  <!-- PROFILE SELECTOR OVERLAY -->
+  <div id="profile-screen" class="overlay-screen">
+    <div class="profile-box">
+      <h1>Welcome to Pathbound</h1>
+      <p class="subtitle">Free roam anytime • Chores earn bonus loot &amp; monthly allowance</p>
+      <div class="profile-grid">
+        <button class="profile-card" data-profile="daughter">
+          <span class="p-icon">🦊</span>
+          <h3>Daughter</h3>
+          <small>Fablewood / Starlight</small>
+        </button>
+        <button class="profile-card" data-profile="son">
+          <span class="p-icon">🤖</span>
+          <h3>Son</h3>
+          <small>Starlight / Fablewood</small>
+        </button>
+        <button class="profile-card gm-card" data-profile="parent">
+          <span class="p-icon">⚔️</span>
+          <h3>Dad (GM / Dev)</h3>
+          <small>Citadel of Valor • Sandbox</small>
+        </button>
+      </div>
+      <div id="pin-prompt" class="pin-box hidden">
+        <label>Enter GM PIN (Default: 1234):</label>
+        <input type="password" id="gm-pin-input" maxlength="4" placeholder="1234" />
+        <button id="btn-verify-pin">Enter Citadel</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: CHARACTER SLOTS & PATHS -->
+  <div id="modal-chars" class="modal hidden">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h2>👤 Character Slots (Wallet Shared Across All Slots)</h2>
+        <button class="close-modal">✕</button>
+      </div>
+      <div id="character-slots-list" class="grid-list"></div>
+    </div>
+  </div>
+
+  <!-- MODAL: DUAL TALENT TREES (CHARACTER CLASS + PET ROLE) -->
+  <div id="modal-talents" class="modal hidden">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h2>🌳 Talent Trees (1st Reset Free, Then Coins)</h2>
+        <button class="close-modal">✕</button>
+      </div>
+      <div class="split-two">
+        <div id="char-talent-panel" class="panel-box"></div>
+        <div id="pet-talent-panel" class="panel-box"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: PET SANCTUARY & CROSS-THEME TRADING -->
+  <div id="modal-pets" class="modal hidden">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h2>🐾 Pet Sanctuary &amp; Sibling Trade</h2>
+        <button class="close-modal">✕</button>
+      </div>
+      <div id="pet-sanctuary-list" class="grid-list"></div>
+    </div>
+  </div>
+
+  <!-- MODAL: CHORE QUEST BOARD -->
+  <div id="modal-chores" class="modal hidden">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h2>📜 Bonus Chore Board (Earns Allowance $ + 2x Loot)</h2>
+        <button class="close-modal">✕</button>
+      </div>
+      <div id="chore-list" class="stack-list"></div>
+    </div>
+  </div>
+
+  <!-- MODAL: GEAR SETS & EGG SHOP -->
+  <div id="modal-shop" class="modal hidden">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h2>🏪 Gear Sets &amp; Mystery Eggs (Pet Coins Only)</h2>
+        <button class="close-modal">✕</button>
+      </div>
+      <div id="shop-items-list" class="grid-list"></div>
+    </div>
+  </div>
+
+  <!-- MODAL: GM / PARENT COMMAND & PET FORGE -->
+  <div id="modal-gm" class="modal hidden">
+    <div class="modal-content wide">
+      <div class="modal-header">
+        <h2>🛡️ Pathbound GM Sandbox, Pet Forge &amp; Allowance Ledger</h2>
+        <button class="close-modal">✕</button>
+      </div>
+      <div class="split-two">
+        <div class="panel-box">
+          <h3>✅ Pending Chore Approvals</h3>
+          <div id="gm-approval-queue"></div>
+          <hr />
+          <h3>📄 Monthly Allowance Paystub</h3>
+          <button id="btn-print-statement" class="btn-action">🖨️ Print Monthly Allowance Statement</button>
+        </div>
+        <div class="panel-box">
+          <h3>🔨 Custom Pet Forge (Send to Kids)</h3>
+          <form id="gm-pet-forge-form" class="stack-form">
+            <input type="text" id="forge-pet-name" placeholder="Pet Name (e.g., Frost Wyrm)" required />
+            <select id="forge-pet-role">
+              <option value="Tank">Guardian (Tank)</option>
+              <option value="Healer">Mender (Healer)</option>
+              <option value="Melee">Striker (Melee)</option>
+              <option value="Ranged">Artillery (Ranged)</option>
+            </select>
+            <input type="text" id="forge-pet-art" placeholder="Emoji or PNG path (assets/pets/dragon.png)" value="🐉" required />
+            <select id="forge-recipient">
+              <option value="daughter">Send to Daughter</option>
+              <option value="son">Send to Son</option>
+              <option value="parent">Add to GM Collection</option>
+            </select>
+            <button type="submit" class="btn-action">Create &amp; Send Pet</button>
+          </form>
+          <hr />
+          <h3>⚡ GM Quick Sandbox</h3>
+          <button id="btn-gm-coins" class="btn-small">+500 Coins</button>
+          <button id="btn-gm-level" class="btn-small">+1 Char &amp; Pet Level</button>
+          <button id="btn-gm-rift" class="btn-small">Toggle Crossover Rift</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- PRINT-ONLY MONTHLY ALLOWANCE STATEMENT -->
+  <section id="print-statement-area" class="print-only"></section>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="js/data.js"></script>
+  <script src="js/state.js"></script>
+  <script src="js/world3d.js"></script>
+</body>
+</html>
