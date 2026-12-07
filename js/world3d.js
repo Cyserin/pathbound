@@ -237,17 +237,21 @@ function setupEventListeners() {
   }
 
   window.addEventListener("mousedown", e => {
-    if (e.target && e.target.id === "game-canvas") {
-      isDraggingCamera = true;
-      previousMousePosition = { x: e.clientX, y: e.clientY };
-    }
+    if (e.button !== 0 && e.button !== 2) return;
+    if (e.target.closest(".modal:not(.hidden)") || e.target.closest("input, textarea, select, button")) return;
+    isDraggingCamera = true;
+    previousMousePosition = { x: e.clientX, y: e.clientY };
   });
+
   window.addEventListener("mousemove", e => {
     if (!isDraggingCamera) return;
     const dx = e.clientX - previousMousePosition.x;
+    const dy = e.clientY - previousMousePosition.y;
     cameraAngle -= dx * 0.008;
+    cameraHeight = Math.max(1.8, Math.min(11, cameraHeight + dy * 0.03));
     previousMousePosition = { x: e.clientX, y: e.clientY };
   });
+
   window.addEventListener("mouseup", () => {
     isDraggingCamera = false;
   });
