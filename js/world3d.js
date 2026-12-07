@@ -1,4 +1,4 @@
-// Pathbound 3D World Engine (Three.js + Pointer Lock Right-Steer + Enhanced Graphics)
+// Pathbound 3D World Engine (Three.js + Pointer Lock Right-Steer + Richer World & Grass)
 
 let scene, camera, renderer;
 let playerMesh, petSpriteMesh, petRingMesh;
@@ -66,7 +66,7 @@ function createGroundTexture(themeName) {
   if (themeName === "starlight") {
     ctx.fillStyle = "#162038";
     ctx.fillRect(0, 0, 256, 256);
-    ctx.strokeStyle = "rgba(56, 189, 248, 0.22)";
+    ctx.strokeStyle = "rgba(56, 189, 248, 0.24)";
     ctx.lineWidth = 2;
     for (let i = 0; i <= 256; i += 32) {
       ctx.beginPath();
@@ -85,7 +85,7 @@ function createGroundTexture(themeName) {
   } else if (themeName === "citadel") {
     ctx.fillStyle = "#3a3f4b";
     ctx.fillRect(0, 0, 256, 256);
-    ctx.strokeStyle = "rgba(234, 179, 8, 0.14)";
+    ctx.strokeStyle = "rgba(234, 179, 8, 0.16)";
     ctx.lineWidth = 2;
     for (let y = 0; y < 256; y += 64) {
       for (let x = 0; x < 256; x += 64) {
@@ -102,7 +102,7 @@ function createGroundTexture(themeName) {
     for (let i = 0; i < 700; i++) {
       const gx = (i * 53) % 256;
       const gy = (i * 97) % 256;
-      ctx.fillStyle = i % 3 === 0 ? "rgba(134, 239, 172, 0.2)" : "rgba(20, 83, 45, 0.25)";
+      ctx.fillStyle = i % 3 === 0 ? "rgba(134, 239, 172, 0.22)" : "rgba(20, 83, 45, 0.25)";
       ctx.fillRect(gx, gy, 2, 6);
     }
   }
@@ -121,7 +121,7 @@ function init3DWorld() {
 
   scene = new THREE.Scene();
   scene.background = new THREE.Color(0x87ceeb);
-  scene.fog = new THREE.FogExp2(0x87ceeb, 0.016);
+  scene.fog = new THREE.FogExp2(0x87ceeb, 0.015);
 
   const width = Math.max(1, container.clientWidth);
   const height = Math.max(1, container.clientHeight);
@@ -134,7 +134,7 @@ function init3DWorld() {
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
-  const hemiLight = new THREE.HemisphereLight(0xffffff, 0x334155, 0.75);
+  const hemiLight = new THREE.HemisphereLight(0xffffff, 0x334155, 0.78);
   scene.add(hemiLight);
 
   const dirLight = new THREE.DirectionalLight(0xfffbeb, 0.95);
@@ -168,7 +168,7 @@ function buildThemeWorld() {
   scene.background.setHex(themeData.skyColor);
   if (scene.fog) {
     scene.fog.color.setHex(themeData.skyColor);
-    scene.fog.density = themeName === "starlight" ? 0.014 : 0.016;
+    scene.fog.density = themeName === "starlight" ? 0.013 : 0.015;
   }
 
   const groundTex = createGroundTexture(themeName);
@@ -182,6 +182,8 @@ function buildThemeWorld() {
   ground.rotation.x = -Math.PI / 2;
   ground.receiveShadow = true;
   terrainGroup.add(ground);
+
+  createArenaBoundaryMarkers(themeName);
 
   if (playerMesh) {
     scene.remove(playerMesh);
@@ -209,24 +211,65 @@ function buildThemeWorld() {
     createTree(-6, 0, -6);
     createTree(6, 0, -8);
     createTree(-11, 0, 5);
+    createTree(11, 0, 6);
     createBush(-3.5, 0, -4.5);
     createBush(7.5, 0, -3.5);
-    createTallGrass(4, 0, 4, "Tall Meadow Grass (Wild Battle Zone)");
+    createBush(-7.5, 0, 8.5);
+    createRock(-2.5, 0, 5.5);
+    createRock(8.5, 0, -1.5);
+    createTallGrass(4, 0, 4, "Tall Meadow Grass (Wild Battle Zone)", "fablewood");
   } else if (themeName === "starlight") {
     createSciFiConsole(-5, 0, -5);
     createSciFiPylon(6.5, 0, -6);
     createSciFiPylon(-7.5, 0, 3);
-    createTallGrass(4, 0, 4, "Plasma Nebula Cloud (Wild Encounter)");
+    createSciFiPylon(8.5, 0, 7.5);
+    createRock(-3, 0, 6);
+    createRock(2, 0, -8);
+    createTallGrass(4, 0, 4, "Plasma Nebula Cloud (Wild Encounter)", "starlight");
   } else {
     createCastlePillar(-6, 0, -6);
     createCastlePillar(6, 0, -6);
+    createCastlePillar(-11, 0, 4);
+    createCastlePillar(11, 0, 4);
     createCitadelBrazier(-6, 0, -3.5);
     createCitadelBrazier(6, 0, -3.5);
-    createTallGrass(4, 0, 4, "Citadel Beast Trials");
+    createRock(-3, 0, 5.5);
+    createRock(7.5, 0, -2.5);
+    createTallGrass(4, 0, 4, "Citadel Beast Trials", "citadel");
   }
 
   terrainGroup.add(propsGroup);
   scene.add(terrainGroup);
+}
+
+function createArenaBoundaryMarkers(themeName) {
+  const markerGeo = new THREE.BoxGeometry(0.6, 1.1, 0.6);
+  const color = themeName === "starlight" ? 0x38bdf8 : (themeName === "citadel" ? 0xca8a04 : 0x4d7c0f);
+  const markerMat = new THREE.MeshStandardMaterial({ color, roughness: 0.7 });
+
+  const coords = [
+    [-16, -16], [0, -16], [16, -16],
+    [-16, 0], [16, 0],
+    [-16, 16], [0, 16], [16, 16]
+  ];
+  coords.forEach(([mx, mz]) => {
+    const m = new THREE.Mesh(markerGeo, markerMat);
+    m.position.set(mx, 0.55, mz);
+    m.castShadow = true;
+    m.receiveShadow = true;
+    propsGroup.add(m);
+  });
+}
+
+function createRock(x, y, z) {
+  const rockGeo = new THREE.DodecahedronGeometry(0.75, 0);
+  const rockMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.9 });
+  const rock = new THREE.Mesh(rockGeo, rockMat);
+  rock.position.set(x, y + 0.35, z);
+  rock.scale.set(1.25, 0.72, 1.05);
+  rock.castShadow = true;
+  rock.receiveShadow = true;
+  propsGroup.add(rock);
 }
 
 function createStyledExplorer(themeName) {
@@ -453,26 +496,34 @@ function createCitadelBrazier(x, y, z) {
   propsGroup.add(group);
 }
 
-function createTallGrass(x, y, z, label) {
+function createTallGrass(x, y, z, label, themeName = "fablewood") {
   const zoneGroup = new THREE.Group();
 
-  const grassGeo = new THREE.BoxGeometry(3.2, 0.25, 3.2);
+  const grassGeo = new THREE.BoxGeometry(3.4, 0.22, 3.4);
   const grassMat = new THREE.MeshBasicMaterial({ color: 0x84cc16, wireframe: true });
   const grass = new THREE.Mesh(grassGeo, grassMat);
-  grass.position.y = 0.12;
+  grass.position.y = 0.11;
   zoneGroup.add(grass);
 
-  const bladeGeo = new THREE.ConeGeometry(0.14, 0.65, 4);
-  const bladeMat = new THREE.MeshStandardMaterial({ color: 0x65a30d, roughness: 0.75 });
-  const offsets = [
-    [-0.9, -0.8], [0.8, -0.7], [-0.7, 0.9], [0.9, 0.8], [0, 0]
-  ];
-  offsets.forEach(([ox, oz]) => {
-    const blade = new THREE.Mesh(bladeGeo, bladeMat);
-    blade.position.set(ox, 0.35, oz);
-    blade.castShadow = true;
-    zoneGroup.add(blade);
-  });
+  const bladeColor = themeName === "starlight" ? 0x38bdf8 : (themeName === "citadel" ? 0xa3e635 : 0x4ade80);
+  const bladeGeo = new THREE.ConeGeometry(0.12, 0.85, 4);
+  const bladeMat = new THREE.MeshStandardMaterial({ color: bladeColor, roughness: 0.7 });
+
+  // Dense 6x6 cluster of blades across the grass patch
+  for (let gx = -1.35; gx <= 1.35; gx += 0.54) {
+    for (let gz = -1.35; gz <= 1.35; gz += 0.54) {
+      const jitterX = Math.sin(gx * 19 + gz * 7) * 0.12;
+      const jitterZ = Math.cos(gx * 11 + gz * 23) * 0.12;
+      const heightScale = 0.7 + ((Math.abs(Math.sin(gx * 31 + gz * 13)) * 0.6));
+      const blade = new THREE.Mesh(bladeGeo, bladeMat);
+      blade.position.set(gx + jitterX, 0.42 * heightScale, gz + jitterZ);
+      blade.scale.set(1, heightScale, 1);
+      blade.rotation.z = Math.sin(gx * 7 + gz * 5) * 0.18;
+      blade.rotation.x = Math.cos(gx * 5 + gz * 9) * 0.18;
+      blade.castShadow = true;
+      zoneGroup.add(blade);
+    }
+  }
 
   zoneGroup.position.set(x, y, z);
   zoneGroup.userData = { type: "tallgrass", label };
