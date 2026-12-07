@@ -122,3 +122,83 @@ button:active { transform: scale(0.96); }
   table { width: 100%; border-collapse: collapse; margin-top: 12px; }
   th, td { border: 1px solid #000; padding: 8px; text-align: left; }
 }
+
+.btn-small {
+  background: rgba(255, 255, 255, 0.14);
+  color: var(--text-light);
+  padding: 6px 10px;
+  border: 1px solid var(--border-color);
+  font-size: 0.85rem;
+}
+
+.talent-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  background: rgba(0, 0, 0, 0.28);
+  padding: 10px;
+  border-radius: 8px;
+  margin-bottom: 8px;
+}
+
+.battle-enemy-box,
+.battle-player-box {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.battle-sprite {
+  width: 68px;
+  height: 68px;
+  border-radius: 12px;
+  background: rgba(0, 0, 0, 0.35);
+  border: 2px solid var(--accent);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 2.3rem;
+}
+
+.battle-sprite img {
+  max-width: 58px;
+  max-height: 58px;
+  object-fit: contain;
+}
+
+.hp-bar-wrap {
+  width: 220px;
+  max-width: 60vw;
+  height: 12px;
+  background: rgba(0, 0, 0, 0.5);
+  border-radius: 999px;
+  overflow: hidden;
+  margin: 6px 0 3px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+}
+
+.hp-bar {
+  height: 100%;
+  transition: width 0.25s ease;
+}
+
+.player-hp { background: #4ade80; }
+.enemy-hp { background: #f87171; }
+
+.battle-log-box {
+  margin-top: 14px;
+  background: rgba(0, 0, 0, 0.45);
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  padding: 10px;
+  min-height: 52px;
+  font-size: 0.9rem;
+}
+
+.battle-actions {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 12px;
+}
