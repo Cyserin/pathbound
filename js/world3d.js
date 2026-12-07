@@ -17,6 +17,10 @@ let strafeVelocity = 0;
 
 window.touchMoveVector = window.touchMoveVector || { x: 0, y: 0 };
 
+function setRightDragCursor(active) {
+  document.body.style.cursor = active ? "none" : "";
+}
+
 function clearMovementInputs() {
   keysPressed = {};
   window.touchMoveVector = { x: 0, y: 0 };
@@ -24,6 +28,7 @@ function clearMovementInputs() {
   strafeVelocity = 0;
   isDraggingLeft = false;
   isDraggingRight = false;
+  setRightDragCursor(false);
 }
 
 function init3DWorld() {
@@ -282,7 +287,10 @@ function setupEventListeners() {
     if (e.button !== 0 && e.button !== 2) return;
     if (e.target.closest(".modal:not(.hidden)") || e.target.closest("input, textarea, select, button")) return;
     if (e.button === 0) isDraggingLeft = true;
-    if (e.button === 2) isDraggingRight = true;
+    if (e.button === 2) {
+      isDraggingRight = true;
+      setRightDragCursor(true);
+    }
     previousMousePosition = { x: e.clientX, y: e.clientY };
   });
 
@@ -307,7 +315,10 @@ function setupEventListeners() {
 
   window.addEventListener("mouseup", e => {
     if (e.button === 0) isDraggingLeft = false;
-    if (e.button === 2) isDraggingRight = false;
+    if (e.button === 2) {
+      isDraggingRight = false;
+      setRightDragCursor(false);
+    }
   });
 
   window.addEventListener("wheel", e => {
