@@ -1,7 +1,8 @@
-// Pathbound 3D World Engine (Three.js + Pointer Lock Right-Steer + Rich Citadel RPG World)
+// Pathbound 3D World Engine (Three.js + Articulated Limbs + Smooth Pet Follow + Rich Worlds)
 
 let scene, camera, renderer;
 let playerMesh, petSpriteMesh, petRingMesh;
+let playerLimbs = null;
 let terrainGroup, propsGroup, interactiveObjects = [], animatedProps = [];
 let keysPressed = {};
 let isDraggingLeft = false;
@@ -56,6 +57,27 @@ function clearMovementInputs() {
   setRightDragCursor(false);
   releasePointerLock();
 }
+
+function isImageArt(art) {
+  if (typeof art !== "string") return false;
+  const trimmed = art.trim();
+  return (
+    trimmed.startsWith("http://") ||
+    trimmed.startsWith("https://") ||
+    trimmed.startsWith("assets/") ||
+    trimmed.startsWith("./") ||
+    trimmed.startsWith("../") ||
+    /\.(png|jpe?g|webp|gif)(\?.*)?$/i.test(trimmed)
+  );
+}
+
+window.renderArtHtml = function(art, label = "Art") {
+  const value = art || "🦊";
+  if (isImageArt(value)) {
+    return `<img src="${value}" alt="${label}" />`;
+  }
+  return `<span>${value}</span>`;
+};
 
 function createGroundTexture(themeName) {
   const canvas = document.createElement("canvas");
@@ -193,6 +215,7 @@ function buildThemeWorld() {
     scene.remove(playerMesh);
     playerMesh = null;
   }
+  playerLimbs = null;
 
   if (themeName === "citadel") {
     playerMesh = createBeastKinAvatar(char ? char.peltStyle : "wolf");
@@ -204,6 +227,7 @@ function buildThemeWorld() {
   cameraOrbitYaw = 0;
   forwardVelocity = 0;
   strafeVelocity = 0;
+  playerMesh.position.set(0, 0, 0);
   playerMesh.rotation.y = playerYaw;
   scene.add(playerMesh);
 
@@ -244,7 +268,6 @@ function buildThemeWorld() {
     createTallGrass(4, 0, 4, "Plasma Nebula Cloud (Wild Encounter)", "starlight");
     createTallGrass(-8, 0, 7, "Astral Rift Patch (Wild Encounter)", "starlight");
   } else {
-    // CITADEL OF VALOR: Exploded stronghold courtyard with banners, pillars, braziers, runestones, training dummies & resource nodes
     createCastlePillar(-6, 0, -6);
     createCastlePillar(6, 0, -6);
     createCastlePillar(-11, 0, 4);
@@ -287,6 +310,144 @@ function buildThemeWorld() {
   scene.add(terrainGroup);
 }
 
+function attachArticulatedLimbs(group, limbHex, trimHex) {
+  const legGeo = new THREE.BoxGeometry(0.24, 0.56, 0.26);
+  const legMat = new THREE.MeshStandardMaterial({ color: limbHex, roughness: 0.7 });
+
+  const leftLegPivot = new THREE.Group();
+  leftLegPivot.position.set(-0.22, 0.56, 0);
+  const leftLegMesh = new THREE.Mesh(legGeo, legMat);
+  leftLegMesh.position.y = -0.28;
+  leftLegMesh.castShadow = true;
+  leftLegPivot.add(leftLegMesh);
+  group.add(leftLegPivot);
+
+  const rightLegPivot = new THREE.Group();
+  rightLegPivot.position.set(0.22, 0.56, 0);
+  const rightLegMesh = new THREE.Mesh(legGeo, legMat);
+  rightLegMesh.position.y = -0.28;
+  rightLegMesh.castShadow = true;
+  rightLegPivot.add(rightLegMesh);
+  group.add(rightLegPivot);
+
+  const armGeo = new THREE.BoxGeometry(0.2, 0.52, 0.22);
+  const armMat = new THREE.MeshStandardMaterial({ color: trimHex || limbHex, roughness: 0.65 });
+
+  const leftArmPivot = new THREE.Group();
+  leftArmPivot.position.set(-0.54, 1.32, 0);
+  const leftArmMesh = new THREE.Mesh(armGeo, armMat);
+  leftArmMesh.position.y = -0.24;
+  leftArmMesh.castShadow = true;
+  leftArmPivot.add(leftArmMesh);
+  group.add(leftArmPivot);
+
+  const rightArmPivot = new THREE.Group();
+  rightArmPivot.position.set(0.54, 1.32, 0);
+  const rightArmMesh = new THREE.Mesh(armGeo, armMat);
+  rightArmMesh.position.y = -0.24;
+  rightArmMesh.castShadow = true;
+  rightArmPivot.add(rightArmMesh);
+  group.add(rightArmPivot);
+
+  playerLimbs = { leftLegPivot, rightLegPivot, leftArmPivot, rightArmPivot };
+}
+
+function createStyledExplorer(themeName) {
+  const group = new THREE.Group();
+  const isStar = themeName === "starlight";
+
+  attachArticulatedLimbs(group, isStar ? 0x1e293b : 0x3f2e21, isStar ? 0x0284c7 : 0x2563eb);
+
+  const bodyGeo = new THREE.BoxGeometry(0.82, 0.85, 0.52);
+  const bodyMat = new THREE.MeshStandardMaterial({
+    color: isStar ? 0x0284c7 : 0x2563eb,
+    roughness: 0.45,
+    metalness: isStar ? 0.35 : 0.1
+  });
+  const body = new THREE.Mesh(bodyGeo, bodyMat);
+  body.position.y = 0.98;
+  body.castShadow = true;
+  group.add(body);
+
+  const headGeo = new THREE.BoxGeometry(0.62, 0.62, 0.62);
+  const headMat = new THREE.MeshStandardMaterial({
+    color: isStar ? 0xe0f2fe : 0xfde68a,
+    roughness: 0.5
+  });
+  const head = new THREE.Mesh(headGeo, headMat);
+  head.position.y = 1.74;
+  head.castShadow = true;
+  group.add(head);
+
+  if (isStar) {
+    const visorGeo = new THREE.BoxGeometry(0.66, 0.22, 0.3);
+    const visorMat = new THREE.MeshStandardMaterial({
+      color: 0x38bdf8,
+      emissive: 0x0ea5e9,
+      emissiveIntensity: 0.7
+    });
+    const visor = new THREE.Mesh(visorGeo, visorMat);
+    visor.position.set(0, 1.77, 0.22);
+    group.add(visor);
+  }
+
+  return group;
+}
+
+function createBeastKinAvatar(peltStyle = "wolf") {
+  const group = new THREE.Group();
+
+  const styles = {
+    wolf: { body: 0x27272a, pelt: 0xb45309, trim: 0xeab308 },
+    gryphon: { body: 0x1e293b, pelt: 0x38bdf8, trim: 0xf59e0b },
+    bear: { body: 0x292524, pelt: 0x78350f, trim: 0xd97706 },
+    shadow: { body: 0x09090b, pelt: 0x581c87, trim: 0xa855f7 }
+  };
+  const cfg = styles[peltStyle] || styles.wolf;
+
+  attachArticulatedLimbs(group, cfg.body, cfg.pelt);
+
+  const bodyGeo = new THREE.BoxGeometry(0.85, 0.86, 0.55);
+  const bodyMat = new THREE.MeshStandardMaterial({ color: cfg.body, roughness: 0.55, metalness: 0.15 });
+  const body = new THREE.Mesh(bodyGeo, bodyMat);
+  body.position.y = 0.99;
+  body.castShadow = true;
+  group.add(body);
+
+  const peltGeo = new THREE.BoxGeometry(1.18, 0.42, 0.78);
+  const peltMat = new THREE.MeshStandardMaterial({ color: cfg.pelt, roughness: 0.85 });
+  const pelt = new THREE.Mesh(peltGeo, peltMat);
+  pelt.position.y = 1.38;
+  pelt.castShadow = true;
+  group.add(pelt);
+
+  const headGeo = new THREE.BoxGeometry(0.65, 0.65, 0.65);
+  const headMat = new THREE.MeshStandardMaterial({ color: 0xe7e5e4, roughness: 0.5 });
+  const head = new THREE.Mesh(headGeo, headMat);
+  head.position.y = 1.84;
+  head.castShadow = true;
+  group.add(head);
+
+  const earGeo = new THREE.ConeGeometry(0.17, 0.42, 6);
+  const earMat = new THREE.MeshStandardMaterial({
+    color: cfg.trim,
+    emissive: cfg.trim,
+    emissiveIntensity: 0.18
+  });
+
+  const leftEar = new THREE.Mesh(earGeo, earMat);
+  leftEar.position.set(-0.22, 2.34, 0);
+  leftEar.rotation.z = 0.18;
+  group.add(leftEar);
+
+  const rightEar = new THREE.Mesh(earGeo, earMat);
+  rightEar.position.set(0.22, 2.34, 0);
+  rightEar.rotation.z = -0.18;
+  group.add(rightEar);
+
+  return group;
+}
+
 function createCourtyardPathsAndDais(themeName) {
   const accentColor = themeName === "starlight" ? 0x1e3a8a : (themeName === "citadel" ? 0x713f12 : 0x3f6212);
   const trimColor = themeName === "starlight" ? 0x38bdf8 : (themeName === "citadel" ? 0xeab308 : 0xa3e635);
@@ -305,7 +466,6 @@ function createCourtyardPathsAndDais(themeName) {
   ring.position.set(0, 0.02, 0);
   propsGroup.add(ring);
 
-  // Stone walkway strips leading North, East, and South-East
   const pathMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.85 });
   const northPath = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.04, 11), pathMat);
   northPath.position.set(0, 0.02, -6.5);
@@ -475,100 +635,6 @@ function createRock(x, y, z) {
   rock.castShadow = true;
   rock.receiveShadow = true;
   propsGroup.add(rock);
-}
-
-function createStyledExplorer(themeName) {
-  const group = new THREE.Group();
-  const isStar = themeName === "starlight";
-
-  const bodyGeo = new THREE.BoxGeometry(0.82, 1.25, 0.52);
-  const bodyMat = new THREE.MeshStandardMaterial({
-    color: isStar ? 0x0284c7 : 0x2563eb,
-    roughness: 0.45,
-    metalness: isStar ? 0.35 : 0.1
-  });
-  const body = new THREE.Mesh(bodyGeo, bodyMat);
-  body.position.y = 0.85;
-  body.castShadow = true;
-  group.add(body);
-
-  const headGeo = new THREE.BoxGeometry(0.62, 0.62, 0.62);
-  const headMat = new THREE.MeshStandardMaterial({
-    color: isStar ? 0xe0f2fe : 0xfde68a,
-    roughness: 0.5
-  });
-  const head = new THREE.Mesh(headGeo, headMat);
-  head.position.y = 1.82;
-  head.castShadow = true;
-  group.add(head);
-
-  if (isStar) {
-    const visorGeo = new THREE.BoxGeometry(0.66, 0.22, 0.3);
-    const visorMat = new THREE.MeshStandardMaterial({
-      color: 0x38bdf8,
-      emissive: 0x0ea5e9,
-      emissiveIntensity: 0.7
-    });
-    const visor = new THREE.Mesh(visorGeo, visorMat);
-    visor.position.set(0, 1.85, 0.22);
-    group.add(visor);
-  }
-
-  group.position.set(0, 0, 0);
-  return group;
-}
-
-function createBeastKinAvatar(peltStyle = "wolf") {
-  const group = new THREE.Group();
-
-  const styles = {
-    wolf: { body: 0x27272a, pelt: 0xb45309, trim: 0xeab308 },
-    gryphon: { body: 0x1e293b, pelt: 0x38bdf8, trim: 0xf59e0b },
-    bear: { body: 0x292524, pelt: 0x78350f, trim: 0xd97706 },
-    shadow: { body: 0x09090b, pelt: 0x581c87, trim: 0xa855f7 }
-  };
-  const cfg = styles[peltStyle] || styles.wolf;
-
-  const bodyGeo = new THREE.BoxGeometry(0.85, 1.25, 0.55);
-  const bodyMat = new THREE.MeshStandardMaterial({ color: cfg.body, roughness: 0.55, metalness: 0.15 });
-  const body = new THREE.Mesh(bodyGeo, bodyMat);
-  body.position.y = 0.9;
-  body.castShadow = true;
-  group.add(body);
-
-  const peltGeo = new THREE.BoxGeometry(1.18, 0.44, 0.78);
-  const peltMat = new THREE.MeshStandardMaterial({ color: cfg.pelt, roughness: 0.85 });
-  const pelt = new THREE.Mesh(peltGeo, peltMat);
-  pelt.position.y = 1.48;
-  pelt.castShadow = true;
-  group.add(pelt);
-
-  const headGeo = new THREE.BoxGeometry(0.65, 0.65, 0.65);
-  const headMat = new THREE.MeshStandardMaterial({ color: 0xe7e5e4, roughness: 0.5 });
-  const head = new THREE.Mesh(headGeo, headMat);
-  head.position.y = 1.92;
-  head.castShadow = true;
-  group.add(head);
-
-  const earGeo = new THREE.ConeGeometry(0.17, 0.42, 6);
-  const earMat = new THREE.MeshStandardMaterial({
-    color: cfg.trim,
-    emissive: cfg.trim,
-    emissiveIntensity: 0.18
-  });
-
-  const leftEar = new THREE.Mesh(earGeo, earMat);
-  leftEar.position.set(-0.22, 2.42, 0);
-  leftEar.rotation.z = 0.18;
-  group.add(leftEar);
-
-  const rightEar = new THREE.Mesh(earGeo, earMat);
-  rightEar.position.set(0.22, 2.42, 0);
-  rightEar.rotation.z = -0.18;
-  group.add(rightEar);
-
-  group.position.set(0, 0, 0);
-  return group;
 }
 
 function createTree(x, y, z) {
@@ -751,20 +817,35 @@ function createPetBillboard(pet) {
   }
   if (!pet) return;
 
-  const canvas = document.createElement("canvas");
-  canvas.width = 128;
-  canvas.height = 128;
-  const ctx = canvas.getContext("2d");
-  ctx.font = "80px sans-serif";
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  ctx.fillText(pet.art || "🦊", 64, 64);
+  const artValue = pet.art || "🦊";
 
-  const texture = new THREE.CanvasTexture(canvas);
-  const spriteMat = new THREE.SpriteMaterial({ map: texture });
-  petSpriteMesh = new THREE.Sprite(spriteMat);
-  petSpriteMesh.scale.set(1.55, 1.55, 1);
-  scene.add(petSpriteMesh);
+  if (isImageArt(artValue)) {
+    const loader = new THREE.TextureLoader();
+    loader.load(artValue, tex => {
+      if (!scene) return;
+      const spriteMat = new THREE.SpriteMaterial({ map: tex, transparent: true });
+      petSpriteMesh = new THREE.Sprite(spriteMat);
+      petSpriteMesh.scale.set(1.6, 1.6, 1);
+      petSpriteMesh.position.set(0.6, 0.85, -1.3);
+      scene.add(petSpriteMesh);
+    });
+  } else {
+    const canvas = document.createElement("canvas");
+    canvas.width = 128;
+    canvas.height = 128;
+    const ctx = canvas.getContext("2d");
+    ctx.font = "80px sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(artValue, 64, 64);
+
+    const texture = new THREE.CanvasTexture(canvas);
+    const spriteMat = new THREE.SpriteMaterial({ map: texture });
+    petSpriteMesh = new THREE.Sprite(spriteMat);
+    petSpriteMesh.scale.set(1.55, 1.55, 1);
+    petSpriteMesh.position.set(0.6, 0.85, -1.3);
+    scene.add(petSpriteMesh);
+  }
 
   const ringGeo = new THREE.RingGeometry(0.32, 0.48, 24);
   const ringMat = new THREE.MeshBasicMaterial({
@@ -775,6 +856,7 @@ function createPetBillboard(pet) {
   });
   petRingMesh = new THREE.Mesh(ringGeo, ringMat);
   petRingMesh.rotation.x = -Math.PI / 2;
+  petRingMesh.position.set(0.6, 0.03, -1.3);
   scene.add(petRingMesh);
 }
 
@@ -975,6 +1057,17 @@ function updateAnimatedProps() {
   });
 }
 
+function updateLimbAnimation(speedRatio) {
+  if (!playerLimbs) return;
+  const clamped = Math.max(0, Math.min(1.4, speedRatio));
+  const swingAngle = clamped > 0.04 ? Math.sin(worldClock * 4.4) * 0.62 * clamped : 0;
+
+  playerLimbs.leftLegPivot.rotation.x += (swingAngle - playerLimbs.leftLegPivot.rotation.x) * 0.25;
+  playerLimbs.rightLegPivot.rotation.x += (-swingAngle - playerLimbs.rightLegPivot.rotation.x) * 0.25;
+  playerLimbs.leftArmPivot.rotation.x += (-swingAngle * 0.72 - playerLimbs.leftArmPivot.rotation.x) * 0.25;
+  playerLimbs.rightArmPivot.rotation.x += (swingAngle * 0.72 - playerLimbs.rightArmPivot.rotation.x) * 0.25;
+}
+
 function updatePlayer() {
   if (!playerMesh || !camera) return;
 
@@ -985,6 +1078,7 @@ function updatePlayer() {
   if (modalOpen) {
     forwardVelocity = 0;
     strafeVelocity = 0;
+    updateLimbAnimation(0);
     return;
   }
 
@@ -1018,11 +1112,12 @@ function updatePlayer() {
   if (Math.abs(forwardVelocity) < 0.001 && targetForwardVel === 0) forwardVelocity = 0;
   if (Math.abs(strafeVelocity) < 0.001 && targetStrafeVel === 0) strafeVelocity = 0;
 
-  const isMoving = Math.abs(forwardVelocity) > 0.005 || Math.abs(strafeVelocity) > 0.005;
-  const walkBob = isMoving ? Math.abs(Math.sin(worldClock * 3.2)) * 0.09 : Math.sin(worldClock * 1.1) * 0.025;
-
+  // Keep player grounded at y = 0 and animate articulated legs/arms instead of floating
+  playerMesh.position.y = 0;
   playerMesh.rotation.y = playerYaw;
-  playerMesh.position.y = walkBob;
+
+  const moveMag = Math.hypot(forwardVelocity, strafeVelocity);
+  updateLimbAnimation(moveMag / maxSpeed);
 
   const fwdX = Math.sin(playerYaw);
   const fwdZ = Math.cos(playerYaw);
@@ -1037,25 +1132,20 @@ function updatePlayer() {
     playerMesh.position.z = Math.max(-38, Math.min(38, playerMesh.position.z));
   }
 
+  const desiredPetX = playerMesh.position.x - fwdX * 1.45 + leftX * 0.55;
+  const desiredPetZ = playerMesh.position.z - fwdZ * 1.45 + leftZ * 0.55;
+  const petHoverY = 0.78 + Math.sin(worldClock * 1.6) * 0.045;
+
   if (petSpriteMesh) {
-    const backX = -fwdX * 1.45 + leftX * 0.45;
-    const backZ = -fwdZ * 1.45 + leftZ * 0.45;
-    const petBob = Math.sin(worldClock * 2.4) * 0.14;
-    petSpriteMesh.position.set(
-      playerMesh.position.x + backX,
-      0.78 + petBob,
-      playerMesh.position.z + backZ
-    );
+    petSpriteMesh.position.x += (desiredPetX - petSpriteMesh.position.x) * 0.09;
+    petSpriteMesh.position.z += (desiredPetZ - petSpriteMesh.position.z) * 0.09;
+    petSpriteMesh.position.y += (petHoverY - petSpriteMesh.position.y) * 0.14;
   }
 
   if (petRingMesh) {
-    const backX = -fwdX * 1.45 + leftX * 0.45;
-    const backZ = -fwdZ * 1.45 + leftZ * 0.45;
-    petRingMesh.position.set(
-      playerMesh.position.x + backX,
-      0.03,
-      playerMesh.position.z + backZ
-    );
+    petRingMesh.position.x += (desiredPetX - petRingMesh.position.x) * 0.09;
+    petRingMesh.position.z += (desiredPetZ - petRingMesh.position.z) * 0.09;
+    petRingMesh.position.y = 0.03;
   }
 
   cameraDist += (targetCameraDist - cameraDist) * 0.18;
