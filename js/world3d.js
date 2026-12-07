@@ -1,9 +1,9 @@
-// Pathbound 3D World Engine (Three.js + Articulated Limbs + Smooth Pet Follow + Rich Worlds)
+// Pathbound 3D World Engine (Three.js + Articulated Limbs + Smooth Pet Follow + Obstacle Collision + World Signposts)
 
 let scene, camera, renderer;
 let playerMesh, petSpriteMesh, petRingMesh;
 let playerLimbs = null;
-let terrainGroup, propsGroup, interactiveObjects = [], animatedProps = [];
+let terrainGroup, propsGroup, interactiveObjects = [], animatedProps = [], obstacleColliders = [];
 let keysPressed = {};
 let isDraggingLeft = false;
 let isDraggingRight = false;
@@ -17,6 +17,7 @@ let forwardVelocity = 0;
 let strafeVelocity = 0;
 let battleCooldownUntil = 0;
 let worldClock = 0;
+const PLAYER_RADIUS = 0.55;
 
 window.touchMoveVector = window.touchMoveVector || { x: 0, y: 0 };
 
@@ -56,6 +57,122 @@ function clearMovementInputs() {
   isDraggingRight = false;
   setRightDragCursor(false);
   releasePointerLock();
+  updateWorldPrompt("");
+}
+
+function updateWorldPrompt(text) {
+  let promptEl = document.getElementById("world-prompt");
+  if (!promptEl && text) {
+    const container = document.getElementById("world-container");
+    if (!container) return;
+    promptEl = document.createElement("div");
+    promptEl.id = "world-prompt";
+    promptEl.style.cssText = [
+      "position:absolute",
+      "left:50%",
+      "bottom:132px",
+      "transform:translateX(-50%)",
+      "padding:6px 14px",
+      "border-radius:999px",
+      "background:rgba(15,23,42,0.85)",
+      "border:1px solid rgba(250,204,21,0.55)",
+      "color:#f8fafc",
+      "font-size:13px",
+      "font-weight:600",
+      "letter-spacing:0.2px",
+      "pointer-events:none",
+      "z-index:18",
+      "white-space:nowrap",
+      "box-shadow:0 4px 14px rgba(0,0,0,0.35)"
+    ].join(";");
+    container.appendChild(promptEl);
+  }
+  if (!promptEl) return;
+  if (!text) {
+    promptEl.style.display = "none";
+  } else {
+    promptEl.textContent = text;
+    promptEl.style.display = "block";
+  }
+}
+
+function addCollider(x, z, radius) {
+  obstacleColliders.push({ x, z, radius });
+}
+
+function resolveObstacleCollisions() {
+  if (!playerMesh) return;
+  for (let pass = 0; pass < 2; pass++) {
+    for (const obs of obstacleColliders) {
+      const dx = playerMesh.position.x - obs.x;
+      const dz = playerMesh.position.z - obs.z;
+      const distSq = dx * dx + dz * dz;
+      const minDist = PLAYER_RADIUS + obs.radius;
+      if (distSq < minDist * minDist) {
+        const dist = Math.sqrt(distSq) || 0.0001;
+        const nx = dx / dist;
+        const nz = dz / dist;
+        const overlap = minDist - dist;
+        playerMesh.position.x += nx * overlap;
+        playerMesh.position.z += nz * overlap;
+      }
+    }
+  }
+  playerMesh.position.x = Math.max(-38, Math.min(38, playerMesh.position.x));
+  playerMesh.position.z = Math.max(-38, Math.min(38, playerMesh.position.z));
+}
+
+function createSignBoardSprite(title, bgHex = "#1e293b", borderHex = "#facc15", textHex = "#f8fafc") {
+  const canvas = document.createElement("canvas");
+  canvas.width = 256;
+  canvas.height = 72;
+  const ctx = canvas.getContext("2d");
+
+  ctx.fillStyle = bgHex;
+  ctx.fillRect(4, 4, 248, 64);
+
+  ctx.strokeStyle = borderHex;
+  ctx.lineWidth = 4;
+  ctx.strokeRect(4, 4, 248, 64);
+
+  ctx.fillStyle = textHex;
+  ctx.font = "bold 24px sans-serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(title, 128, 37);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  const mat = new THREE.SpriteMaterial({ map: tex, transparent: true });
+  const sprite = new THREE.Sprite(mat);
+  sprite.scale.set(2.2, 0.62, 1);
+  return sprite;
+}
+
+function createWorldSignpost(x, y, z, title, accentHex = 0xeab308, bgCss = "#1e293b", borderCss = "#facc15") {
+  const group = new THREE.Group();
+
+  const post = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.08, 0.11, 1.45, 8),
+    new THREE.MeshStandardMaterial({ color: 0x57534e, roughness: 0.85 })
+  );
+  post.position.y = 0.725;
+  post.castShadow = true;
+  group.add(post);
+
+  const cap = new THREE.Mesh(
+    new THREE.SphereGeometry(0.14, 8, 8),
+    new THREE.MeshStandardMaterial({ color: accentHex, emissive: accentHex, emissiveIntensity: 0.35 })
+  );
+  cap.position.y = 1.48;
+  group.add(cap);
+
+  const labelSprite = createSignBoardSprite(title, bgCss, borderCss);
+  labelSprite.position.set(0, 1.92, 0);
+  group.add(labelSprite);
+
+  group.position.set(x, y, z);
+  propsGroup.add(group);
+  addCollider(x, z, 0.25);
 }
 
 function isImageArt(art) {
@@ -184,6 +301,7 @@ function buildThemeWorld() {
   propsGroup = new THREE.Group();
   interactiveObjects = [];
   animatedProps = [];
+  obstacleColliders = [];
 
   const hasUser = Boolean(currentUserId && appState && appState.accounts && appState.accounts[currentUserId]);
   const char = hasUser ? getActiveChar() : { theme: "fablewood", peltStyle: "wolf" };
@@ -249,6 +367,9 @@ function buildThemeWorld() {
     createRock(-2.5, 0, 5.5);
     createRock(8.5, 0, -1.5);
     createRock(-9, 0, -2);
+    createWorldSignpost(2.2, 0, 2.2, "BEAST TRIAL", 0xef4444, "#450a0a", "#f87171");
+    createWorldSignpost(-5.8, 0, 2.5, "GOLD VEIN", 0xeab308, "#422006", "#facc15");
+    createWorldSignpost(7.8, 0, 2.0, "ORB SHRINE", 0x38bdf8, "#082f49", "#38bdf8");
     createResourceNode(-7.5, 0, 2.5, "gold", "Sunlit Gold Vein");
     createResourceNode(9.5, 0, 2.0, "orb", "Ancient Capture Shrine");
     createResourceNode(-4.5, 0, 9.5, "gold", "Meadow Coin Cache");
@@ -262,6 +383,9 @@ function buildThemeWorld() {
     createSciFiPylon(-9.5, 0, -8.5);
     createRock(-3, 0, 6);
     createRock(2, 0, -8);
+    createWorldSignpost(2.2, 0, 2.2, "NEBULA FOES", 0xef4444, "#450a0a", "#f87171");
+    createWorldSignpost(-5.3, 0, -2.5, "ALLOY NODE", 0xeab308, "#422006", "#facc15");
+    createWorldSignpost(6.8, 0, -1.5, "STASIS ORB", 0x38bdf8, "#082f49", "#38bdf8");
     createResourceNode(-7.0, 0, -2.5, "gold", "Starlight Alloy Node");
     createResourceNode(8.5, 0, -1.5, "orb", "Stasis Beacon");
     createResourceNode(-3.5, 0, 9.5, "gold", "Nebula Core Cache");
@@ -295,6 +419,12 @@ function buildThemeWorld() {
     createRock(-3, 0, 6.5);
     createRock(8.5, 0, -2.5);
     createRock(-8.5, 0, 8.5);
+
+    createWorldSignpost(3.5, 0, 5.5, "BEAST TRIAL", 0xef4444, "#450a0a", "#f87171");
+    createWorldSignpost(-5.5, 0, -2.5, "BASTION FOES", 0xef4444, "#450a0a", "#f87171");
+    createWorldSignpost(5.5, 0, -7.5, "SANCTUM FOES", 0xef4444, "#450a0a", "#f87171");
+    createWorldSignpost(-5.8, 0, 4.5, "GOLD VEIN", 0xeab308, "#422006", "#facc15");
+    createWorldSignpost(7.8, 0, 6.5, "ORB SHRINE", 0x38bdf8, "#082f49", "#38bdf8");
 
     createResourceNode(-7.5, 0, 4.5, "gold", "Citadel Gold Vein");
     createResourceNode(9.5, 0, 6.5, "orb", "Valor Capture Shrine");
@@ -497,6 +627,7 @@ function createArenaBoundaryMarkers(themeName) {
     m.castShadow = true;
     m.receiveShadow = true;
     propsGroup.add(m);
+    addCollider(mx, mz, 0.45);
   });
 }
 
@@ -554,6 +685,7 @@ function createFloatingRunestone(x, y, z, colorHex) {
 
   group.position.set(x, y, z);
   propsGroup.add(group);
+  addCollider(x, z, 0.78);
   animatedProps.push({ type: "float", mesh: stone, baseY: 1.65, phase: x + z });
 }
 
@@ -585,6 +717,7 @@ function createTrainingDummy(x, y, z) {
 
   group.position.set(x, y, z);
   propsGroup.add(group);
+  addCollider(x, z, 0.48);
 }
 
 function createResourceNode(x, y, z, kind, label) {
@@ -612,6 +745,14 @@ function createResourceNode(x, y, z, kind, label) {
   baseMesh.position.y = 0.1;
   group.add(baseMesh);
 
+  const ringMesh = new THREE.Mesh(
+    new THREE.RingGeometry(0.75, 0.92, 24),
+    new THREE.MeshBasicMaterial({ color: colorHex, side: THREE.DoubleSide, transparent: true, opacity: 0.55 })
+  );
+  ringMesh.rotation.x = -Math.PI / 2;
+  ringMesh.position.y = 0.02;
+  group.add(ringMesh);
+
   group.position.set(x, y, z);
   group.userData = {
     type: "resource",
@@ -622,6 +763,7 @@ function createResourceNode(x, y, z, kind, label) {
   };
 
   propsGroup.add(group);
+  addCollider(x, z, 0.58);
   interactiveObjects.push(group);
   animatedProps.push({ type: "float", mesh: nodeMesh, baseY: 0.65, phase: x * 1.7 + z });
 }
@@ -635,6 +777,7 @@ function createRock(x, y, z) {
   rock.castShadow = true;
   rock.receiveShadow = true;
   propsGroup.add(rock);
+  addCollider(x, z, 0.82);
 }
 
 function createTree(x, y, z) {
@@ -664,6 +807,7 @@ function createTree(x, y, z) {
 
   tree.position.set(x, y, z);
   propsGroup.add(tree);
+  addCollider(x, z, 0.55);
 }
 
 function createBush(x, y, z) {
@@ -674,6 +818,7 @@ function createBush(x, y, z) {
   bush.scale.set(1.2, 0.8, 1.1);
   bush.castShadow = true;
   propsGroup.add(bush);
+  addCollider(x, z, 0.62);
 }
 
 function createSciFiConsole(x, y, z) {
@@ -698,6 +843,7 @@ function createSciFiConsole(x, y, z) {
 
   group.position.set(x, y, z);
   propsGroup.add(group);
+  addCollider(x, z, 0.85);
 }
 
 function createSciFiPylon(x, y, z) {
@@ -721,6 +867,7 @@ function createSciFiPylon(x, y, z) {
 
   group.position.set(x, y, z);
   propsGroup.add(group);
+  addCollider(x, z, 0.52);
   animatedProps.push({ type: "float", mesh: core, baseY: 3.65, phase: x - z });
 }
 
@@ -743,6 +890,7 @@ function createCastlePillar(x, y, z) {
 
   group.position.set(x, y, z);
   propsGroup.add(group);
+  addCollider(x, z, 0.88);
 }
 
 function createCitadelBrazier(x, y, z) {
@@ -766,6 +914,7 @@ function createCitadelBrazier(x, y, z) {
 
   group.position.set(x, y, z);
   propsGroup.add(group);
+  addCollider(x, z, 0.56);
   animatedProps.push({ type: "flame", mesh: flame, baseY: 1.15, phase: x * 2 + z });
 }
 
@@ -777,6 +926,14 @@ function createTallGrass(x, y, z, label, themeName = "fablewood") {
   const grass = new THREE.Mesh(grassGeo, grassMat);
   grass.position.y = 0.11;
   zoneGroup.add(grass);
+
+  const dangerRing = new THREE.Mesh(
+    new THREE.RingGeometry(2.15, 2.35, 32),
+    new THREE.MeshBasicMaterial({ color: 0xef4444, side: THREE.DoubleSide, transparent: true, opacity: 0.55 })
+  );
+  dangerRing.rotation.x = -Math.PI / 2;
+  dangerRing.position.y = 0.025;
+  zoneGroup.add(dangerRing);
 
   const bladeColor = themeName === "starlight" ? 0x38bdf8 : (themeName === "citadel" ? 0xa3e635 : 0x4ade80);
   const bladeGeo = new THREE.ConeGeometry(0.13, 0.92, 4);
@@ -1079,6 +1236,7 @@ function updatePlayer() {
     forwardVelocity = 0;
     strafeVelocity = 0;
     updateLimbAnimation(0);
+    updateWorldPrompt("");
     return;
   }
 
@@ -1112,7 +1270,6 @@ function updatePlayer() {
   if (Math.abs(forwardVelocity) < 0.001 && targetForwardVel === 0) forwardVelocity = 0;
   if (Math.abs(strafeVelocity) < 0.001 && targetStrafeVel === 0) strafeVelocity = 0;
 
-  // Keep player grounded at y = 0 and animate articulated legs/arms instead of floating
   playerMesh.position.y = 0;
   playerMesh.rotation.y = playerYaw;
 
@@ -1127,9 +1284,7 @@ function updatePlayer() {
   if (forwardVelocity !== 0 || strafeVelocity !== 0) {
     playerMesh.position.x += fwdX * forwardVelocity + leftX * strafeVelocity;
     playerMesh.position.z += fwdZ * forwardVelocity + leftZ * strafeVelocity;
-
-    playerMesh.position.x = Math.max(-38, Math.min(38, playerMesh.position.x));
-    playerMesh.position.z = Math.max(-38, Math.min(38, playerMesh.position.z));
+    resolveObstacleCollisions();
   }
 
   const desiredPetX = playerMesh.position.x - fwdX * 1.45 + leftX * 0.55;
@@ -1164,9 +1319,13 @@ function updatePlayer() {
 function checkInteractions(manualTrigger = false) {
   if (!playerMesh) return;
   const modalOpen = Boolean(document.querySelector(".modal:not(.hidden)"));
-  if (modalOpen) return;
+  if (modalOpen) {
+    updateWorldPrompt("");
+    return;
+  }
 
   let nearInteractable = false;
+  let activePromptText = "";
   const interactBtn = document.getElementById("btn-touch-interact");
   const now = Date.now();
   const pressedInteract = keysPressed["f"] || window.triggeredInteract || manualTrigger;
@@ -1177,8 +1336,9 @@ function checkInteractions(manualTrigger = false) {
 
     if (data.type === "resource") {
       const available = !data.nextAvailableAt || now >= data.nextAvailableAt;
-      if (dist < 2.5 && available) {
+      if (dist < 2.6 && available) {
         nearInteractable = true;
+        activePromptText = `[F] Gather ${data.label || "Resource"}`;
         if (interactBtn) interactBtn.classList.remove("hidden");
         if (pressedInteract) {
           window.triggeredInteract = false;
@@ -1187,12 +1347,16 @@ function checkInteractions(manualTrigger = false) {
           break;
         }
       }
-    } else if (dist < 2.3) {
+    } else if (dist < 2.4) {
       nearInteractable = true;
+      const onCooldown = now < battleCooldownUntil;
+      activePromptText = onCooldown
+        ? `${data.label || "Beast Trial"} (Safe cooldown...)`
+        : `[F] or Step In: ${data.label || "Beast Trial"}`;
       if (interactBtn) interactBtn.classList.remove("hidden");
 
-      const steppedIntoWildZone = dist < 1.85 && now > battleCooldownUntil;
-      if (steppedIntoWildZone || pressedInteract) {
+      const steppedIntoWildZone = dist < 1.85 && !onCooldown;
+      if (steppedIntoWildZone || (pressedInteract && !onCooldown)) {
         window.triggeredInteract = false;
         triggerEncounter(data.label);
         break;
@@ -1200,6 +1364,7 @@ function checkInteractions(manualTrigger = false) {
     }
   }
 
+  updateWorldPrompt(activePromptText);
   if (!nearInteractable && interactBtn) {
     interactBtn.classList.add("hidden");
   }
