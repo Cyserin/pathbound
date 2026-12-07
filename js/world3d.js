@@ -1,25 +1,28 @@
-// Pathbound 3D World Engine (Three.js + WoW-Style Movement & Camera)
+// Pathbound 3D World Engine (Three.js + Classic WoW Mouse/Strafe Controls)
 
 let scene, camera, renderer;
 let playerMesh, petSpriteMesh;
 let terrainGroup, interactiveObjects = [];
 let keysPressed = {};
-let isDraggingCamera = false;
-let dragButton = 0;
+let isDraggingLeft = false;
+let isDraggingRight = false;
 let previousMousePosition = { x: 0, y: 0 };
 let playerYaw = 0;
-let moveVelocity = 0;
-let cameraAngle = 0;
+let cameraOrbitYaw = 0;
+let cameraPitch = 0.45;
 let cameraDist = 8;
-let cameraHeight = 4;
+let forwardVelocity = 0;
+let strafeVelocity = 0;
 
 window.touchMoveVector = window.touchMoveVector || { x: 0, y: 0 };
 
 function clearMovementInputs() {
   keysPressed = {};
   window.touchMoveVector = { x: 0, y: 0 };
-  moveVelocity = 0;
-  isDraggingCamera = false;
+  forwardVelocity = 0;
+  strafeVelocity = 0;
+  isDraggingLeft = false;
+  isDraggingRight = false;
 }
 
 function init3DWorld() {
@@ -88,8 +91,11 @@ function buildThemeWorld() {
     playerMesh.position.set(0, 0.8, 0);
     playerMesh.castShadow = true;
   }
+
   playerYaw = 0;
-  moveVelocity = 0;
+  cameraOrbitYaw = 0;
+  forwardVelocity = 0;
+  strafeVelocity = 0;
   playerMesh.rotation.y = playerYaw;
   scene.add(playerMesh);
 
@@ -247,24 +253,26 @@ function setupEventListeners() {
   if (camZone) {
     camZone.addEventListener("touchstart", e => {
       if (!e.touches || !e.touches.length) return;
-      isDraggingCamera = true;
+      isDraggingLeft = true;
       previousMousePosition = { x: e.touches[0].clientX, y: e.touches[0].clientY };
     }, { passive: true });
 
     camZone.addEventListener("touchmove", e => {
-      if (!isDraggingCamera || !e.touches || !e.touches.length) return;
+      if (!isDraggingLeft || !e.touches || !e.touches.length) return;
       const dx = e.touches[0].clientX - previousMousePosition.x;
-      cameraAngle -= dx * 0.008;
+      const dy = e.touches[0].clientY - previousMousePosition.y;
+      cameraOrbitYaw -= dx * 0.008;
+      cameraPitch = Math.max(0.15, Math.min(1.25, cameraPitch + dy * 0.006));
       previousMousePosition = { x: e.touches[0].clientX, y: e.touches[0].clientY };
     }, { passive: true });
 
     camZone.addEventListener("touchend", () => {
-      isDraggingCamera = false;
+      isDraggingLeft = false;
       window.touchMoveVector = { x: 0, y: 0 };
     });
 
     camZone.addEventListener("touchcancel", () => {
-      isDraggingCamera = false;
+      isDraggingLeft = false;
       window.touchMoveVector = { x: 0, y: 0 };
     });
   }
@@ -272,25 +280,35 @@ function setupEventListeners() {
   window.addEventListener("mousedown", e => {
     if (e.button !== 0 && e.button !== 2) return;
     if (e.target.closest(".modal:not(.hidden)") || e.target.closest("input, textarea, select, button")) return;
-    isDraggingCamera = true;
-    dragButton = e.button;
+    if (e.button === 0) isDraggingLeft = true;
+    if (e.button === 2) isDraggingRight = true;
     previousMousePosition = { x: e.clientX, y: e.clientY };
   });
 
   window.addEventListener("mousemove", e => {
-    if (!isDraggingCamera) return;
+    if (!isDraggingLeft && !isDraggingRight) return;
     const dx = e.clientX - previousMousePosition.x;
     const dy = e.clientY - previousMousePosition.y;
-    cameraAngle -= dx * 0.007;
-    if (dragButton === 2) {
-      playerYaw -= dx * 0.007;
+
+    if (isDraggingLeft) {
+      // Left mouse drag orbits the camera freely without turning character
+      cameraOrbitYaw -= dx * 0.007;
+      cameraPitch = Math.max(0.15, Math.min(1.25, cameraPitch + dy * 0.006));
     }
-    cameraHeight = Math.max(1.8, Math.min(11, cameraHeight + dy * 0.03));
+
+    if (isDraggingRight) {
+      // Right mouse drag steers character facing direction and keeps camera behind
+      playerYaw -= dx * 0.007;
+      cameraOrbitYaw = 0;
+      cameraPitch = Math.max(0.15, Math.min(1.25, cameraPitch + dy * 0.006));
+    }
+
     previousMousePosition = { x: e.clientX, y: e.clientY };
   });
 
-  window.addEventListener("mouseup", () => {
-    isDraggingCamera = false;
+  window.addEventListener("mouseup", e => {
+    if (e.button === 0) isDraggingLeft = false;
+    if (e.button === 2) isDraggingRight = false;
   });
 
   const jumpBtn = document.getElementById("btn-touch-jump");
@@ -312,7 +330,8 @@ function updatePlayer() {
 
   const modalOpen = Boolean(document.querySelector(".modal:not(.hidden)"));
   if (modalOpen) {
-    moveVelocity = 0;
+    forwardVelocity = 0;
+    strafeVelocity = 0;
     return;
   }
 
@@ -326,32 +345,47 @@ function updatePlayer() {
 
   const turnInput =
     (keysPressed["a"] || keysPressed["arrowleft"] ? 1 : 0) -
-    (keysPressed["d"] || keysPressed["arrowright"] ? 1 : 0) -
+    (keysPressed["d"] || keysPressed["arrowright"] ? 1 : 0);
+
+  // Q = Strafe Left, E = Strafe Right
+  const strafeInput =
+    (keysPressed["q"] ? 1 : 0) -
+    (keysPressed["e"] ? 1 : 0) -
     (window.touchMoveVector ? window.touchMoveVector.x : 0);
 
   if (turnInput !== 0) {
     playerYaw += turnInput * turnSpeed;
   }
 
-  const targetVelocity = Math.max(-maxSpeed, Math.min(maxSpeed, forwardInput * maxSpeed));
-  moveVelocity += (targetVelocity - moveVelocity) * 0.22;
-  if (Math.abs(moveVelocity) < 0.001 && targetVelocity === 0) {
-    moveVelocity = 0;
-  }
+  const targetForwardVel = Math.max(-maxSpeed, Math.min(maxSpeed, forwardInput * maxSpeed));
+  const targetStrafeVel = Math.max(-maxSpeed, Math.min(maxSpeed, strafeInput * maxSpeed));
+
+  forwardVelocity += (targetForwardVel - forwardVelocity) * 0.25;
+  strafeVelocity += (targetStrafeVel - strafeVelocity) * 0.25;
+
+  if (Math.abs(forwardVelocity) < 0.001 && targetForwardVel === 0) forwardVelocity = 0;
+  if (Math.abs(strafeVelocity) < 0.001 && targetStrafeVel === 0) strafeVelocity = 0;
 
   playerMesh.rotation.y = playerYaw;
 
-  if (moveVelocity !== 0) {
-    playerMesh.position.x += Math.sin(playerYaw) * moveVelocity;
-    playerMesh.position.z += Math.cos(playerYaw) * moveVelocity;
+  // Forward vector: (sin(playerYaw), cos(playerYaw))
+  // Right vector in Three.js Y-up: (cos(playerYaw), -sin(playerYaw)); Left is (-cos(playerYaw), sin(playerYaw))
+  const fwdX = Math.sin(playerYaw);
+  const fwdZ = Math.cos(playerYaw);
+  const leftX = -Math.cos(playerYaw);
+  const leftZ = Math.sin(playerYaw);
+
+  if (forwardVelocity !== 0 || strafeVelocity !== 0) {
+    playerMesh.position.x += fwdX * forwardVelocity + leftX * strafeVelocity;
+    playerMesh.position.z += fwdZ * forwardVelocity + leftZ * strafeVelocity;
 
     playerMesh.position.x = Math.max(-38, Math.min(38, playerMesh.position.x));
     playerMesh.position.z = Math.max(-38, Math.min(38, playerMesh.position.z));
   }
 
   if (petSpriteMesh) {
-    const backX = -Math.sin(playerYaw) * 1.4;
-    const backZ = -Math.cos(playerYaw) * 1.4;
+    const backX = -fwdX * 1.4;
+    const backZ = -fwdZ * 1.4;
     petSpriteMesh.position.set(
       playerMesh.position.x + backX,
       playerMesh.position.y + 0.6,
@@ -359,9 +393,13 @@ function updatePlayer() {
     );
   }
 
-  const camX = playerMesh.position.x - Math.sin(playerYaw + cameraAngle * 0.35) * cameraDist;
-  const camZ = playerMesh.position.z - Math.cos(playerYaw + cameraAngle * 0.35) * cameraDist;
-  camera.position.set(camX, playerMesh.position.y + cameraHeight, camZ);
+  const totalYaw = playerYaw + cameraOrbitYaw;
+  const horizDist = Math.cos(cameraPitch) * cameraDist;
+  const vertDist = Math.sin(cameraPitch) * cameraDist;
+
+  const camX = playerMesh.position.x - Math.sin(totalYaw) * horizDist;
+  const camZ = playerMesh.position.z - Math.cos(totalYaw) * horizDist;
+  camera.position.set(camX, playerMesh.position.y + 0.8 + vertDist, camZ);
   camera.lookAt(playerMesh.position.x, playerMesh.position.y + 0.8, playerMesh.position.z);
 
   checkInteractions();
@@ -377,7 +415,7 @@ function checkInteractions() {
     if (dist < 2.5) {
       nearInteractable = true;
       if (interactBtn) interactBtn.classList.remove("hidden");
-      if (keysPressed["e"] || window.triggeredInteract) {
+      if (keysPressed["f"] || window.triggeredInteract) {
         window.triggeredInteract = false;
         clearMovementInputs();
         if (typeof startWildBattle === "function") {
