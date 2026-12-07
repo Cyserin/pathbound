@@ -98,20 +98,31 @@ function buildThemeWorld() {
   scene.add(terrainGroup);
 }
 
-function createBeastKinAvatar() {
+function createBeastKinAvatar() {function createBeastKinAvatar() {
   const group = new THREE.Group();
+  const char = getActiveChar();
+  const style = char.peltStyle || "wolf";
+
+  // Color schemes for different beast pelts
+  const styles = {
+    wolf: { body: 0x27272a, pelt: 0xb45309, trim: 0xeab308, ear: 0xd6d3d1 },
+    gryphon: { body: 0x1e293b, pelt: 0x38bdf8, trim: 0xf59e0b, ear: 0x38bdf8 },
+    bear: { body: 0x292524, pelt: 0x78350f, trim: 0xd97706, ear: 0x44403c },
+    shadow: { body: 0x09090b, pelt: 0x581c87, trim: 0xa855f7, ear: 0x3f3f46 }
+  };
+  const cfg = styles[style] || styles.wolf;
 
   // Armored Torso
   const bodyGeo = new THREE.BoxGeometry(0.85, 1.25, 0.55);
-  const bodyMat = new THREE.MeshStandardMaterial({ color: 0x27272a, roughness: 0.6 });
+  const bodyMat = new THREE.MeshStandardMaterial({ color: cfg.body, roughness: 0.6 });
   const body = new THREE.Mesh(bodyGeo, bodyMat);
   body.position.y = 0.9;
   body.castShadow = true;
   group.add(body);
 
-  // Animal Pelt Mantle (Gold-Trimmed Wolf/Beast Pelt across shoulders)
+  // Animal Pelt Shoulder Mantle
   const peltGeo = new THREE.BoxGeometry(1.15, 0.42, 0.75);
-  const peltMat = new THREE.MeshStandardMaterial({ color: 0xb45309, roughness: 0.9 });
+  const peltMat = new THREE.MeshStandardMaterial({ color: cfg.pelt, roughness: 0.9 });
   const pelt = new THREE.Mesh(peltGeo, peltMat);
   pelt.position.y = 1.48;
   pelt.castShadow = true;
@@ -125,9 +136,9 @@ function createBeastKinAvatar() {
   head.castShadow = true;
   group.add(head);
 
-  // Animalistic Ears / Horns
+  // Animal Ears / Crest
   const earGeo = new THREE.ConeGeometry(0.16, 0.4, 6);
-  const earMat = new THREE.MeshStandardMaterial({ color: 0xeab308 });
+  const earMat = new THREE.MeshStandardMaterial({ color: cfg.trim });
 
   const leftEar = new THREE.Mesh(earGeo, earMat);
   leftEar.position.set(-0.22, 2.42, 0);
