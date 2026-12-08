@@ -29,6 +29,7 @@
     </div>
 
     <div class="hud-right">
+      <button class="nav-btn" data-modal="modal-map">🗺️ Map</button>
       <button class="nav-btn" data-modal="modal-chars">👤 Slots</button>
       <button class="nav-btn" data-modal="modal-talents">🌳 Talents</button>
       <button class="nav-btn" data-modal="modal-pets">🐾 Pets</button>
@@ -56,6 +57,13 @@
         <button id="btn-touch-zoom" class="touch-circle zoom" title="Zoom Camera">🔍</button>
       </div>
     </div>
+
+    <!-- MINIMAP (tap for the World Map) + ZONE TITLE BANNER -->
+    <div id="minimap-wrap" title="World Map (M)">
+      <canvas id="minimap" width="150" height="150"></canvas>
+    </div>
+    <div id="zone-banner" class="zone-banner"></div>
+    <div id="zone-fade" class="zone-fade"></div>
 
     <!-- GLOBAL DEVELOPER / DAD BROADCAST CHAT -->
     <aside id="dev-chat-box" class="dev-chat">
@@ -169,6 +177,17 @@
     </div>
   </div>
   <div id="path-flash" class="path-flash hidden"></div>
+
+  <!-- MODAL: WORLD MAP & FAST TRAVEL -->
+  <div id="modal-map" class="modal hidden">
+    <div class="modal-content wide">
+      <div class="modal-header">
+        <h2>🗺️ World Map</h2>
+        <button class="close-modal">✕</button>
+      </div>
+      <div id="map-body"></div>
+    </div>
+  </div>
 
   <!-- MODAL: CHARACTER SLOTS & PATHS -->
   <div id="modal-chars" class="modal hidden">
@@ -340,5 +359,6 @@
   <script src="js/ui.js"></script>
   <script src="js/creator.js"></script>
   <script src="js/onboarding.js"></script>
+  <script src="js/zones.js"></script>
 </body>
 </html>

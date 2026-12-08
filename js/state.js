@@ -408,6 +408,10 @@ function normalizeAccount(acc) {
     c.xp = Number(c.xp) || 0;
     if (!c.talents) c.talents = {};
     if (!c.equippedSets) c.equippedSets = {};
+    // Zone progress (Firebase drops empty objects/arrays, so re-fill them).
+    if (!c.zones || typeof c.zones !== "object") c.zones = {};
+    if (!Array.isArray(c.zones.discovered)) c.zones.discovered = Object.values(c.zones.discovered || {});
+    ["guardians", "guardianToday", "chests"].forEach(k => { if (!c.zones[k] || typeof c.zones[k] !== "object") c.zones[k] = {}; });
     if (!GAME_DATA.characterClasses[c.charClass]) c.charClass = "Beastmaster";
     if (!c.appearance) c.appearance = defaultAppearance(c.charClass);
     if (acc.pets.length && !acc.pets.some(p => p.uid === c.activePetUid)) c.activePetUid = acc.pets[0].uid;
@@ -532,6 +536,7 @@ function enterWorld() {
   if (window.refreshPathboundLoops) window.refreshPathboundLoops();
   if (window.Onboarding) Onboarding.refresh();
   if (window.showPendingNotifications) window.showPendingNotifications(getActiveAccount());
+  if (window.Zones) Zones.showBanner(Zones.current(getActiveChar()));
 }
 
 document.getElementById("btn-switch-profile").addEventListener("click", () => {
@@ -552,8 +557,9 @@ function renderHUD() {
   document.body.classList.remove("theme-fablewood", "theme-starlight", "theme-citadel", "theme-meadow");
   document.body.classList.add(`theme-${char.theme}`);
   document.getElementById("hud-char-name").textContent = char.name;
+  const zone = window.Zones ? Zones.current(char) : null;
   document.getElementById("hud-char-meta").textContent =
-    `Lvl ${char.level} • ${char.charClass} • ${GAME_DATA.themes[char.theme].name.split(" (")[0]}`;
+    `Lvl ${char.level} • ${char.charClass} • ${zone ? `${zone.icon} ${zone.name}` : GAME_DATA.themes[char.theme].name.split(" (")[0]}`;
   document.getElementById("hud-coins").textContent = acc.coins;
   const totalUsd = (acc.allowanceUsd || 0) + (acc.bonusAllowanceUsd || 0);
   document.getElementById("hud-allowance").textContent = totalUsd.toFixed(2);

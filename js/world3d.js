@@ -23,6 +23,59 @@ let battleCooldownUntil = 0;
 let worldClock = 0;
 const PLAYER_RADIUS = 0.55;
 
+// ---------- ZONES & TERRAIN ----------
+let currentZone = null;      // zone object from Zones.ZONES (or Zones.MEADOW)
+let terrainRadius = 30;      // walkable radius; hills rise beyond it
+let terrainBump = 1;         // interior hill strength
+let zoneMarkers = [];        // minimap markers { kind, x, z, icon, ... }
+let zonePortals = [];        // portal groups (for lock refresh)
+let zoneGuardian = null;     // { group, mesh, zone }
+let hemiLightRef = null, sunLightRef = null;
+let particleSystem = null;   // { points, mode, speeds }
+let minimapFrame = 0;
+
+function smoothstep(a, b, x) {
+  const t = Math.max(0, Math.min(1, (x - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+}
+
+// Ground height. The middle of every zone stays nearly flat; gentle hills roll
+// further out, and steep hills ring the edge so the world feels closed in naturally.
+let flatPads = [];          // spots kept level (plazas, ponds, arenas, portals)
+function addFlatPad(x, z, r) { flatPads.push({ x, z, r, h: baseHeightAt(x, z) }); }
+function heightAt(x, z) {
+  let h = baseHeightAt(x, z);
+  for (let i = 0; i < flatPads.length; i++) {
+    const p = flatPads[i];
+    const d = Math.hypot(x - p.x, z - p.z);
+    if (d < p.r + 3) { const t = smoothstep(p.r, p.r + 3, d); h = p.h + (h - p.h) * t; }
+  }
+  return h;
+}
+function baseHeightAt(x, z) {
+  const r = Math.hypot(x, z);
+  const edge = smoothstep(terrainRadius - 3, terrainRadius + 16, r);
+  let h = edge * edge * 12;
+  const inner = smoothstep(11, 21, r);
+  h += (Math.sin(x * 0.13 + 1.3) * Math.cos(z * 0.11 - 0.7) + Math.sin(x * 0.051 + z * 0.067) * 0.8) * 0.42 * inner * terrainBump;
+  return h;
+}
+window.pathboundHeightAt = heightAt;
+
+function mulberry32(seed) {
+  return function () {
+    seed |= 0; seed = (seed + 0x6D2B79F5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+function seedFrom(str) {
+  let h = 2166136261;
+  for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
+  return h >>> 0;
+}
+
 window.touchMoveVector = window.touchMoveVector || { x: 0, y: 0 };
 
 function makeLimbGeometry(radiusTop, radiusBottom, height, radialSegments = 12) {
@@ -131,8 +184,6 @@ function resolveObstacleCollisions() {
       }
     }
   }
-  playerMesh.position.x = Math.max(-38, Math.min(38, playerMesh.position.x));
-  playerMesh.position.z = Math.max(-38, Math.min(38, playerMesh.position.z));
 }
 
 function createSignBoardSprite(title, bgHex = "#1e293b", borderHex = "#facc15", textHex = "#f8fafc") {
@@ -149,7 +200,9 @@ function createSignBoardSprite(title, bgHex = "#1e293b", borderHex = "#facc15", 
   ctx.strokeRect(4, 4, 248, 64);
 
   ctx.fillStyle = textHex;
-  ctx.font = "bold 24px sans-serif";
+  let fontPx = 24;
+  ctx.font = `bold ${fontPx}px sans-serif`;
+  while (fontPx > 11 && ctx.measureText(title).width > 232) { fontPx -= 1; ctx.font = `bold ${fontPx}px sans-serif`; }
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   ctx.fillText(title, 128, 37);
@@ -210,40 +263,48 @@ window.renderArtHtml = function(art, label = "Art") {
   return `<span>${value}</span>`;
 };
 
-function createGroundTexture(themeName) {
+const LEGACY_GROUND = {
+  starlight: { style: "grid", base: "#162038", a: "rgba(56,189,248,0.24)", b: "rgba(168,85,247,0.14)" },
+  citadel: { style: "tiles", base: "#313642", a: "rgba(234,179,8,0.18)", b: "rgba(0,0,0,0.09)" },
+  fablewood: { style: "grass", base: "#3b7a3e", a: "rgba(134,239,172,0.22)", b: "rgba(20,83,45,0.25)" }
+};
+
+function createGroundTexture(spec) {
+  if (typeof spec === "string") spec = LEGACY_GROUND[spec] || LEGACY_GROUND.fablewood;
   const canvas = document.createElement("canvas");
   canvas.width = 256;
   canvas.height = 256;
   const ctx = canvas.getContext("2d");
+  const rnd = mulberry32(seedFrom(spec.style + spec.base));
+  ctx.fillStyle = spec.base;
+  ctx.fillRect(0, 0, 256, 256);
 
-  if (themeName === "starlight") {
-    ctx.fillStyle = "#162038";
-    ctx.fillRect(0, 0, 256, 256);
-    ctx.strokeStyle = "rgba(56, 189, 248, 0.24)";
+  if (spec.style === "grid" || spec.style === "plating") {
+    const step = spec.style === "grid" ? 32 : 64;
+    ctx.strokeStyle = spec.a;
     ctx.lineWidth = 2;
-    for (let i = 0; i <= 256; i += 32) {
-      ctx.beginPath();
-      ctx.moveTo(i, 0);
-      ctx.lineTo(i, 256);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.moveTo(0, i);
-      ctx.lineTo(256, i);
-      ctx.stroke();
+    for (let i = 0; i <= 256; i += step) {
+      ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, 256); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(0, i); ctx.lineTo(256, i); ctx.stroke();
     }
-    ctx.fillStyle = "rgba(168, 85, 247, 0.14)";
-    ctx.beginPath();
-    ctx.arc(128, 128, 64, 0, Math.PI * 2);
-    ctx.fill();
-  } else if (themeName === "citadel") {
-    ctx.fillStyle = "#313642";
-    ctx.fillRect(0, 0, 256, 256);
-    ctx.strokeStyle = "rgba(234, 179, 8, 0.18)";
+    if (spec.style === "grid") {
+      ctx.fillStyle = spec.b;
+      ctx.beginPath(); ctx.arc(128, 128, 64, 0, Math.PI * 2); ctx.fill();
+    } else {
+      for (let i = 0; i < 40; i++) { // rivets + scuffs
+        ctx.fillStyle = "rgba(255,255,255,0.08)";
+        ctx.fillRect(Math.floor(rnd() * 4) * 64 + 6, Math.floor(rnd() * 4) * 64 + 6, 3, 3);
+        ctx.fillStyle = spec.b;
+        ctx.fillRect(rnd() * 256, rnd() * 256, 10 + rnd() * 30, 2);
+      }
+    }
+  } else if (spec.style === "tiles") {
+    ctx.strokeStyle = spec.a;
     ctx.lineWidth = 2;
     for (let y = 0; y < 256; y += 64) {
       for (let x = 0; x < 256; x += 64) {
         ctx.strokeRect(x + 2, y + 2, 60, 60);
-        ctx.fillStyle = ((x + y) / 64) % 2 === 0 ? "rgba(255,255,255,0.03)" : "rgba(0,0,0,0.09)";
+        ctx.fillStyle = ((x + y) / 64) % 2 === 0 ? "rgba(255,255,255,0.03)" : spec.b;
         ctx.fillRect(x + 4, y + 4, 56, 56);
       }
     }
@@ -251,13 +312,35 @@ function createGroundTexture(themeName) {
       ctx.fillStyle = i % 2 === 0 ? "rgba(255,255,255,0.04)" : "rgba(0,0,0,0.08)";
       ctx.fillRect((i * 37) % 256, (i * 73) % 256, 3, 3);
     }
-  } else {
-    ctx.fillStyle = "#3b7a3e";
-    ctx.fillRect(0, 0, 256, 256);
+  } else if (spec.style === "moon") {
+    for (let i = 0; i < 26; i++) {
+      const r = 4 + rnd() * 16, x = rnd() * 256, y = rnd() * 256;
+      ctx.fillStyle = spec.b; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = spec.a; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x - 1, y - 1, r, Math.PI, Math.PI * 1.8); ctx.stroke();
+    }
+    for (let i = 0; i < 500; i++) { ctx.fillStyle = i % 2 ? spec.a : "rgba(0,0,0,0.12)"; ctx.fillRect(rnd() * 256, rnd() * 256, 2, 2); }
+  } else if (spec.style === "snow") {
+    for (let i = 0; i < 700; i++) { ctx.fillStyle = i % 3 ? spec.b : spec.a; ctx.fillRect(rnd() * 256, rnd() * 256, 3, 2); }
+  } else if (spec.style === "ash") {
+    for (let i = 0; i < 600; i++) { ctx.fillStyle = "rgba(0,0,0,0.22)"; ctx.fillRect(rnd() * 256, rnd() * 256, 3, 3); }
+    ctx.strokeStyle = spec.a; ctx.lineWidth = 2;
+    for (let i = 0; i < 9; i++) { // glowing cracks
+      let x = rnd() * 256, y = rnd() * 256;
+      ctx.beginPath(); ctx.moveTo(x, y);
+      for (let k = 0; k < 5; k++) { x += (rnd() - 0.5) * 40; y += (rnd() - 0.5) * 40; ctx.lineTo(x, y); }
+      ctx.stroke();
+    }
+  } else if (spec.style === "reef") {
+    for (let i = 0; i < 160; i++) {
+      ctx.fillStyle = i % 2 ? spec.a : spec.b;
+      ctx.beginPath(); ctx.arc(rnd() * 256, rnd() * 256, 1 + rnd() * 4, 0, Math.PI * 2); ctx.fill();
+    }
+    for (let i = 0; i < 400; i++) { ctx.fillStyle = "rgba(255,255,255,0.05)"; ctx.fillRect(rnd() * 256, rnd() * 256, 2, 2); }
+  } else { // grass
     for (let i = 0; i < 700; i++) {
       const gx = (i * 53) % 256;
       const gy = (i * 97) % 256;
-      ctx.fillStyle = i % 3 === 0 ? "rgba(134, 239, 172, 0.22)" : "rgba(20, 83, 45, 0.25)";
+      ctx.fillStyle = i % 3 === 0 ? spec.a : spec.b;
       ctx.fillRect(gx, gy, 2, 6);
     }
   }
@@ -266,7 +349,7 @@ function createGroundTexture(themeName) {
   tex.encoding = THREE.sRGBEncoding;
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(24, 24);
+  tex.repeat.set(30, 30);
   return tex;
 }
 
@@ -293,13 +376,20 @@ function init3DWorld() {
 
   const hemiLight = new THREE.HemisphereLight(0xffffff, 0x334155, 0.88);
   scene.add(hemiLight);
+  hemiLightRef = hemiLight;
 
+  // The sun follows the player so shadows work anywhere in a big zone.
   const dirLight = new THREE.DirectionalLight(0xfffbeb, 1.08);
   dirLight.position.set(14, 24, 12);
   dirLight.castShadow = true;
   dirLight.shadow.mapSize.width = 1024;
   dirLight.shadow.mapSize.height = 1024;
+  const sc = dirLight.shadow.camera;
+  sc.left = -22; sc.right = 22; sc.top = 22; sc.bottom = -22; sc.near = 1; sc.far = 80;
+  dirLight.shadow.bias = -0.0008;
   scene.add(dirLight);
+  scene.add(dirLight.target);
+  sunLightRef = dirLight;
 
   const rimLight = new THREE.DirectionalLight(0x93c5fd, 0.45);
   rimLight.position.set(-12, 10, -14);
@@ -313,6 +403,7 @@ function init3DWorld() {
 function buildThemeWorld() {
   if (!scene) return;
   if (terrainGroup) scene.remove(terrainGroup);
+  if (particleSystem) { scene.remove(particleSystem.points); particleSystem = null; }
   terrainGroup = new THREE.Group();
   propsGroup = new THREE.Group();
   interactiveObjects = [];
@@ -321,34 +412,39 @@ function buildThemeWorld() {
   npcHeroes.forEach(h => h.dispose());
   npcHeroes = [];
   wildCreatures = [];
+  zoneMarkers = [];
+  zonePortals = [];
+  zoneGuardian = null;
+  activeWildCreature = null;
+  flatPads = [];
+  trailSegments = [];
+  pendingTrails = [];
 
   const hasUser = Boolean(currentUserId && getActiveChar());
   const char = hasUser ? getActiveChar() : { theme: "meadow", appearance: { look: "Knight" } };
   const themeName = GAME_DATA.themes[char.theme] ? char.theme : "fablewood";
   const themeData = GAME_DATA.themes[themeName];
   const visualTheme = themeName === "meadow" ? "fablewood" : themeName;
+  const zone = (window.Zones && hasUser) ? Zones.current(char) : (window.Zones ? Zones.MEADOW : { id: "meadow", radius: 30, levels: [1, 2], tier: 0 });
+  currentZone = zone;
+  terrainRadius = zone.radius || 30;
+  terrainBump = zone.tutorial ? 0.6 : (zone.hub ? 0.8 : 1.2);
 
-  scene.background.setHex(themeData.skyColor);
+  const sky = zone.sky != null ? zone.sky : themeData.skyColor;
+  scene.background.setHex(sky);
   if (scene.fog) {
-    scene.fog.color.setHex(themeData.skyColor);
-    scene.fog.density = themeName === "starlight" ? 0.012 : 0.014;
+    scene.fog.color.setHex(sky);
+    scene.fog.density = zone.fog || (themeName === "starlight" ? 0.012 : 0.014);
   }
+  const L = zone.light || { hemi: 0xffffff, hemiI: 0.88, sun: 0xfffbeb, sunI: 1.08 };
+  if (hemiLightRef) { hemiLightRef.color.setHex(L.hemi); hemiLightRef.intensity = L.hemiI; }
+  if (sunLightRef) { sunLightRef.color.setHex(L.sun); sunLightRef.intensity = L.sunI; }
 
-  const groundTex = createGroundTexture(visualTheme);
-  const groundGeo = new THREE.PlaneGeometry(80, 80);
-  const groundMat = new THREE.MeshStandardMaterial({
-    map: groundTex,
-    roughness: 0.85,
-    metalness: themeName === "starlight" ? 0.25 : 0.08
-  });
-  const ground = new THREE.Mesh(groundGeo, groundMat);
-  ground.rotation.x = -Math.PI / 2;
-  ground.receiveShadow = true;
-  terrainGroup.add(ground);
-
-  createCourtyardPathsAndDais(visualTheme);
-  createArenaBoundaryMarkers(visualTheme);
-  createAmbientParticles(visualTheme);
+  if (zone.tutorial || zone.hub) {
+    createCourtyardPathsAndDais(visualTheme);
+    createArenaBoundaryMarkers(visualTheme);
+  }
+  createAmbientParticles(zone, visualTheme);
 
   if (playerMesh) scene.remove(playerMesh);
   const appearance = char.appearance || { look: "Knight", headgear: true, cape: true, gear: "none", tint: "#ffffff" };
@@ -359,6 +455,8 @@ function buildThemeWorld() {
   playerYaw = Math.PI;
   cameraYaw = Math.PI;
   moveSpeedCurrent = 0;
+  playerVelY = 0;
+  playerOnGround = true;
   playerMesh.position.set(0, 0, 4);
   playerMesh.rotation.y = playerYaw;
   scene.add(playerMesh);
@@ -367,9 +465,45 @@ function buildThemeWorld() {
     createPetBillboard(getActivePet());
   }
 
-  if (themeName === "meadow") {
+  let spawn = null;
+  if (zone.tutorial) {
     buildTutorialMeadow();
-  } else if (themeName === "fablewood") {
+  } else if (zone.hub) {
+    buildHubZone(themeName, zone);
+    spawn = placeZoneFeatures(zone, true);
+  } else {
+    spawn = buildWildZone(zone);
+  }
+
+  // Terrain is built after the layout so plazas, ponds and arenas get level ground.
+  createTerrain(zone, visualTheme);
+  buildPendingTrails();
+
+  // Sit everything on the terrain (layouts are written as if the ground were flat).
+  propsGroup.children.forEach(child => { child.position.y += heightAt(child.position.x, child.position.z); });
+  terrainGroup.children.forEach(child => {
+    if (child.userData && child.userData.type === "tallgrass") child.position.y += heightAt(child.position.x, child.position.z);
+  });
+
+  if (spawn) {
+    playerMesh.position.set(spawn.x, 0, spawn.z);
+    playerYaw = spawn.yaw;
+    cameraYaw = spawn.yaw;
+    playerMesh.rotation.y = playerYaw;
+  }
+  playerMesh.position.y = heightAt(playerMesh.position.x, playerMesh.position.z);
+  if (petGroup) {
+    petGroup.position.set(playerMesh.position.x - Math.sin(playerYaw) * 1.4, 0, playerMesh.position.z - Math.cos(playerYaw) * 1.4);
+  }
+  window.zoneArrival = null;
+
+  terrainGroup.add(propsGroup);
+  scene.add(terrainGroup);
+}
+
+// Hand-placed town layout for each Path's hub (the original Path areas).
+function buildHubZone(themeName, zone) {
+  if (themeName === "fablewood") {
     createTree(-6, 0, -6);
     createTree(6, 0, -8);
     createTree(-11, 0, 5);
@@ -479,26 +613,699 @@ function buildThemeWorld() {
     spawnWildGroup(7.5, -7.5, "citadel", 3, 3.5);
   }
 
-  terrainGroup.add(propsGroup);
-  scene.add(terrainGroup);
 }
 
-function createAmbientParticles(themeName) {
-  const colorHex = themeName === "starlight" ? 0x38bdf8 : (themeName === "citadel" ? 0xfacc15 : 0xfef08a);
-  const moteGeo = new THREE.SphereGeometry(0.05, 6, 6);
-  const moteMat = new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 0.72 });
+// =====================================================================
+// ZONE BUILDING — terrain, particles, trails, portals, waystones, chests,
+// guardians and biome scatter. Layouts are seeded by zone id, so a zone looks
+// the same every visit (and on every device).
+// =====================================================================
+const _matCache = {};
+function cachedMat(key, make) { return _matCache[key] || (_matCache[key] = make()); }
+function stdMat(hex, opts = {}) {
+  const key = `std_${hex}_${JSON.stringify(opts)}`;
+  return cachedMat(key, () => new THREE.MeshStandardMaterial({ color: hex, roughness: 0.8, ...opts }));
+}
 
-  for (let i = 0; i < 18; i++) {
-    const angle = (i / 18) * Math.PI * 2;
-    const radius = 4 + (i % 4) * 3.2;
-    const mx = Math.cos(angle) * radius;
-    const mz = Math.sin(angle) * radius;
-    const baseY = 1.1 + (i % 3) * 0.55;
-    const mote = new THREE.Mesh(moteGeo, moteMat);
-    mote.position.set(mx, baseY, mz);
-    propsGroup.add(mote);
-    animatedProps.push({ type: "float", mesh: mote, baseY, phase: i * 0.9 });
+function createTerrain(zone, visualTheme) {
+  const size = (terrainRadius + 26) * 2;
+  const geo = new THREE.PlaneGeometry(size, size, 110, 110);
+  geo.rotateX(-Math.PI / 2);
+  const pos = geo.attributes.position;
+  const colors = new Float32Array(pos.count * 3);
+  const hill = new THREE.Color(zone.hill != null ? zone.hill : 0x2d5a2a);
+  const white = new THREE.Color(1, 1, 1);
+  const tmp = new THREE.Color();
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), z = pos.getZ(i);
+    pos.setY(i, heightAt(x, z));
+    const t = smoothstep(terrainRadius - 2, terrainRadius + 10, Math.hypot(x, z));
+    tmp.copy(white).lerp(hill, t * 0.85);
+    colors[i * 3] = tmp.r; colors[i * 3 + 1] = tmp.g; colors[i * 3 + 2] = tmp.b;
   }
+  geo.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+  geo.computeVertexNormals();
+  const tex = createGroundTexture(zone.ground || visualTheme);
+  tex.repeat.set(size / 3.4, size / 3.4);
+  const style = zone.ground && zone.ground.style;
+  const mat = new THREE.MeshStandardMaterial({
+    map: tex, vertexColors: true, roughness: style === "snow" ? 0.95 : 0.85,
+    metalness: (style === "grid" || style === "plating" || visualTheme === "starlight") ? 0.25 : 0.06
+  });
+  const ground = new THREE.Mesh(geo, mat);
+  ground.receiveShadow = true;
+  terrainGroup.add(ground);
+}
+
+// Particles follow the player, so there's always weather nearby without
+// filling the whole zone. Modes: float (motes), rise (spores/bubbles), snow, ember.
+function createAmbientParticles(zone, visualTheme) {
+  const p = zone.particles || { mode: "float", color: visualTheme === "starlight" ? 0x38bdf8 : (visualTheme === "citadel" ? 0xfacc15 : 0xfef08a) };
+  const count = p.mode === "snow" ? 260 : (p.mode === "float" ? 70 : 130);
+  const arr = new Float32Array(count * 3);
+  const speeds = new Float32Array(count);
+  for (let i = 0; i < count; i++) {
+    arr[i * 3] = (Math.random() - 0.5) * 36;
+    arr[i * 3 + 1] = Math.random() * 9;
+    arr[i * 3 + 2] = (Math.random() - 0.5) * 36;
+    speeds[i] = 0.4 + Math.random() * 0.8;
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.BufferAttribute(arr, 3));
+  const mat = new THREE.PointsMaterial({
+    color: p.color, size: p.mode === "snow" ? 0.13 : (p.mode === "ember" ? 0.12 : 0.11),
+    transparent: true, opacity: p.mode === "snow" ? 0.9 : 0.8, depthWrite: false,
+    blending: p.mode === "snow" ? THREE.NormalBlending : THREE.AdditiveBlending
+  });
+  const points = new THREE.Points(geo, mat);
+  points.frustumCulled = false;
+  scene.add(points);
+  particleSystem = { points, mode: p.mode, speeds, count };
+}
+
+function updateParticles(dt) {
+  const ps = particleSystem;
+  if (!ps || !playerMesh) return;
+  ps.points.position.set(playerMesh.position.x, playerMesh.position.y, playerMesh.position.z);
+  const a = ps.points.geometry.attributes.position.array;
+  for (let i = 0; i < ps.count; i++) {
+    const k = i * 3, sp = ps.speeds[i];
+    if (ps.mode === "snow") { a[k + 1] -= sp * 1.6 * dt; a[k] += Math.sin(worldClock + i) * 0.4 * dt; }
+    else if (ps.mode === "rise") { a[k + 1] += sp * 0.7 * dt; a[k] += Math.sin(worldClock * 0.8 + i) * 0.25 * dt; }
+    else if (ps.mode === "ember") { a[k + 1] += sp * 1.8 * dt; a[k + 2] += Math.cos(worldClock * 2 + i) * 0.5 * dt; }
+    else { a[k + 1] += Math.sin(worldClock * 1.5 + i) * 0.15 * dt; a[k] += Math.cos(worldClock * 0.7 + i) * 0.12 * dt; }
+    if (a[k + 1] > 9) a[k + 1] = 0;
+    if (a[k + 1] < 0) a[k + 1] = 9;
+  }
+  ps.points.geometry.attributes.position.needsUpdate = true;
+}
+
+// A dirt/stone trail ribbon that hugs the terrain between waypoints.
+let trailSegments = [];
+let pendingTrails = [];
+function createTrail(points, width = 2.2, colorHex = 0x8b6f47) {
+  for (let i = 0; i < points.length - 1; i++) {
+    const [ax, az] = points[i], [bx, bz] = points[i + 1];
+    trailSegments.push({ ax, az, bx, bz });
+  }
+  pendingTrails.push([points, width, colorHex]);
+}
+function buildPendingTrails() {
+  pendingTrails.forEach(args => buildTrailMesh(...args));
+  pendingTrails = [];
+}
+function buildTrailMesh(points, width, colorHex) {
+  const verts = [], idx = [];
+  const samples = [];
+  for (let i = 0; i < points.length - 1; i++) {
+    const [ax, az] = points[i], [bx, bz] = points[i + 1];
+    const len = Math.hypot(bx - ax, bz - az);
+    const n = Math.max(2, Math.ceil(len / 0.9));
+    for (let k = (i ? 1 : 0); k <= n; k++) samples.push([ax + (bx - ax) * k / n, az + (bz - az) * k / n]);
+  }
+  for (let i = 0; i < samples.length; i++) {
+    const [x, z] = samples[i];
+    const [nx, nz] = samples[Math.min(samples.length - 1, i + 1)];
+    const [px, pz] = samples[Math.max(0, i - 1)];
+    let dx = nx - px, dz = nz - pz;
+    const d = Math.hypot(dx, dz) || 1; dx /= d; dz /= d;
+    const w = width * (0.85 + 0.15 * Math.sin(i * 1.7));
+    const lx = -dz * w / 2, lz = dx * w / 2;
+    verts.push(x + lx, heightAt(x + lx, z + lz) + 0.04, z + lz, x - lx, heightAt(x - lx, z - lz) + 0.04, z - lz);
+    if (i < samples.length - 1) { const b = i * 2; idx.push(b, b + 1, b + 2, b + 1, b + 3, b + 2); }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.Float32BufferAttribute(verts, 3));
+  geo.setIndex(idx);
+  geo.computeVertexNormals();
+  const mesh = new THREE.Mesh(geo, stdMat(colorHex, { roughness: 0.95, polygonOffset: true, polygonOffsetFactor: -2 }));
+  mesh.receiveShadow = true;
+  terrainGroup.add(mesh);
+}
+function distToTrails(x, z) {
+  let best = Infinity;
+  for (const s of trailSegments) {
+    const vx = s.bx - s.ax, vz = s.bz - s.az;
+    const t = Math.max(0, Math.min(1, ((x - s.ax) * vx + (z - s.az) * vz) / (vx * vx + vz * vz || 1)));
+    best = Math.min(best, Math.hypot(x - (s.ax + vx * t), z - (s.az + vz * t)));
+  }
+  return best;
+}
+
+function trailColorFor(zone) {
+  const st = zone.ground && zone.ground.style;
+  return { grass: 0x8b6f47, snow: 0xb8c4d0, ash: 0x2a1f1b, moon: 0x8d91a8, reef: 0x1e4d5c, plating: 0x3a3d45, grid: 0x334155, tiles: 0x52525b }[st] || 0x8b6f47;
+}
+
+function portalPos(link, zone) {
+  const rad = link.deg * Math.PI / 180;
+  const d = zone.radius - 2.5;
+  return { x: Math.sin(rad) * d, z: -Math.cos(rad) * d };
+}
+
+// ---------- PORTAL ----------
+function createPortal(x, z, link, zone) {
+  const target = Zones.ZONES[link.to];
+  const group = new THREE.Group();
+  const stoneHex = { snow: 0x94a3b8, ash: 0x3f3f46, plating: 0x475569, grid: 0x334155 }[(zone.ground || {}).style] || 0x78716c;
+  const stone = stdMat(stoneHex, { roughness: 0.85 });
+  [-1.35, 1.35].forEach(px => {
+    const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.55, 3.4, 0.6), stone);
+    pillar.position.set(px, 1.7, 0); pillar.castShadow = true; group.add(pillar);
+  });
+  const top = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.5, 0.7), stone);
+  top.position.y = 3.55; top.castShadow = true; group.add(top);
+  const swirlMat = new THREE.MeshBasicMaterial({ color: 0xa78bfa, transparent: true, opacity: 0.75, side: THREE.DoubleSide });
+  const swirl = new THREE.Mesh(new THREE.CircleGeometry(1.15, 32), swirlMat);
+  swirl.position.y = 1.75; swirl.scale.set(1, 1.35, 1);
+  group.add(swirl);
+  const ringMat = new THREE.MeshBasicMaterial({ color: 0xede9fe, transparent: true, opacity: 0.6, side: THREE.DoubleSide });
+  const ring = new THREE.Mesh(new THREE.RingGeometry(0.95, 1.12, 32), ringMat);
+  ring.position.set(0, 1.75, 0.01); ring.scale.set(1, 1.35, 1);
+  group.add(ring);
+  const sign = createSignBoardSprite(target ? `➜ ${target.name}` : "➜ ???", "#2e1065", "#a78bfa");
+  sign.position.set(0, 4.35, 0); sign.scale.set(3.4, 0.96, 1);
+  group.add(sign);
+
+  group.position.set(x, 0, z);
+  group.rotation.y = Math.atan2(-x, -z); // face the zone center
+  group.userData = { type: "portal", to: link.to, label: target ? target.name : "Portal", swirl, swirlMat, ringMat, sign };
+  propsGroup.add(group);
+  interactiveObjects.push(group);
+  const sx = Math.cos(group.rotation.y) * 1.35, sz = -Math.sin(group.rotation.y) * 1.35;
+  addCollider(x + sx, z + sz, 0.45);
+  addCollider(x - sx, z - sz, 0.45);
+  animatedProps.push({ type: "portal", mesh: swirl, ring });
+  zonePortals.push(group);
+  zoneMarkers.push({ kind: "portal", x, z, icon: "🌀", to: link.to });
+  refreshPortalState(group);
+  return group;
+}
+
+function refreshPortalState(group) {
+  const d = group.userData;
+  const acc = getActiveAccount(), char = getActiveChar();
+  const info = (acc && char) ? Zones.unlockInfo(acc, char, d.to) : { ok: true };
+  d.locked = !info.ok;
+  d.lockReason = info.reason || "";
+  d.swirlMat.color.setHex(d.locked ? 0x64748b : 0xa78bfa);
+  d.ringMat.color.setHex(d.locked ? 0xf87171 : 0xede9fe);
+  const target = Zones.ZONES[d.to];
+  const title = `${d.locked ? "🔒" : "➜"} ${target.name}`;
+  const fresh = createSignBoardSprite(title, d.locked ? "#3f1d1d" : "#2e1065", d.locked ? "#f87171" : "#a78bfa");
+  d.sign.material.map.dispose();
+  d.sign.material.map = fresh.material.map;
+  d.sign.material.needsUpdate = true;
+  const marker = zoneMarkers.find(m => m.kind === "portal" && m.to === d.to);
+  if (marker) marker.dim = d.locked;
+}
+function refreshPortalStates() { zonePortals.forEach(refreshPortalState); }
+window.refreshZonePortals = refreshPortalStates;
+
+// ---------- WAYSTONE ----------
+function createWaystone(x, z) {
+  const group = new THREE.Group();
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 1.1, 0.35, 8), stdMat(0x57534e));
+  base.position.y = 0.17; base.receiveShadow = true; group.add(base);
+  const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.42, 2.2, 6), stdMat(0x78716c));
+  pillar.position.y = 1.4; pillar.castShadow = true; group.add(pillar);
+  const gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.34, 0),
+    new THREE.MeshStandardMaterial({ color: 0x67e8f9, emissive: 0x06b6d4, emissiveIntensity: 0.8, roughness: 0.2 }));
+  gem.position.y = 2.85; group.add(gem);
+  const runes = new THREE.Mesh(new THREE.RingGeometry(1.2, 1.4, 6), new THREE.MeshBasicMaterial({ color: 0x67e8f9, transparent: true, opacity: 0.5, side: THREE.DoubleSide }));
+  runes.rotation.x = -Math.PI / 2; runes.position.y = 0.05; group.add(runes);
+  group.position.set(x, 0, z);
+  group.userData = { type: "waystone", label: "Waystone" };
+  propsGroup.add(group);
+  interactiveObjects.push(group);
+  addCollider(x, z, 0.75);
+  animatedProps.push({ type: "float", mesh: gem, baseY: 2.85, phase: 1 });
+  zoneMarkers.push({ kind: "waystone", x, z, icon: "✨" });
+  return group;
+}
+
+// ---------- TREASURE CHEST ----------
+function createChest(x, z, chest, zone, faceYaw = 0) {
+  const group = new THREE.Group();
+  const wood = stdMat(chest.hidden ? 0x4c1d95 : 0x7c4a1e, { roughness: 0.75 });
+  const trim = stdMat(0xfacc15, { metalness: 0.7, roughness: 0.3 });
+  const base = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.6, 0.72), wood);
+  base.position.y = 0.3; base.castShadow = true; group.add(base);
+  const band = new THREE.Mesh(new THREE.BoxGeometry(1.14, 0.1, 0.76), trim);
+  band.position.y = 0.52; group.add(band);
+  const lidPivot = new THREE.Group();
+  lidPivot.position.set(0, 0.6, -0.36);
+  const lid = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.36, 1.1, 12, 1, false, 0, Math.PI), wood);
+  lid.rotation.z = Math.PI / 2; lid.rotation.y = Math.PI / 2;
+  lid.position.set(0, 0, 0.36); lid.castShadow = true;
+  lidPivot.add(lid);
+  const lock = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.22, 0.08), trim);
+  lock.position.set(0, -0.02, 0.73); lidPivot.add(lock);
+  group.add(lidPivot);
+  const sparkle = new THREE.Mesh(new THREE.OctahedronGeometry(0.12, 0), new THREE.MeshBasicMaterial({ color: chest.hidden ? 0xf0abfc : 0xfde047 }));
+  sparkle.position.y = 1.35; group.add(sparkle);
+
+  group.position.set(x, 0, z);
+  group.rotation.y = faceYaw;
+  const ready = Zones.chestReady(getActiveChar(), chest.id);
+  group.userData = { type: "chest", chest, zone, label: chest.label, lidPivot, sparkle, ready };
+  setChestOpenVisual(group, !ready);
+  propsGroup.add(group);
+  interactiveObjects.push(group);
+  addCollider(x, z, 0.65);
+  animatedProps.push({ type: "float", mesh: sparkle, baseY: 1.35, phase: x });
+  zoneMarkers.push({ kind: "chest", x, z, icon: "🧰", hidden: !!chest.hidden, chestId: chest.id, dim: !ready });
+  return group;
+}
+function setChestOpenVisual(group, open) {
+  const d = group.userData;
+  d.lidPivot.rotation.x = open ? -1.9 : 0;
+  d.sparkle.visible = !open;
+}
+
+// ---------- GUARDIAN BOSS ----------
+function createGuardianArena(x, z, zone) {
+  const g = zone.guardian;
+  const arenaGroup = new THREE.Group();
+  const ringMat = new THREE.MeshBasicMaterial({ color: 0xef4444, transparent: true, opacity: 0.5, side: THREE.DoubleSide });
+  const ring = new THREE.Mesh(new THREE.RingGeometry(3.6, 3.95, 40), ringMat);
+  ring.rotation.x = -Math.PI / 2; ring.position.y = 0.06; arenaGroup.add(ring);
+  for (let i = 0; i < 6; i++) {
+    const a = i / 6 * Math.PI * 2 + 0.3;
+    const st = new THREE.Mesh(new THREE.BoxGeometry(0.5, 1.6 + (i % 2) * 0.6, 0.5), stdMat(0x57534e));
+    st.position.set(Math.cos(a) * 4.6, 0.8, Math.sin(a) * 4.6); st.rotation.y = a; st.castShadow = true;
+    arenaGroup.add(st);
+    addCollider(x + Math.cos(a) * 4.6, z + Math.sin(a) * 4.6, 0.4);
+  }
+  arenaGroup.position.set(x, 0, z);
+  propsGroup.add(arenaGroup);
+
+  const saved = petLimbs;
+  const mesh = createSculptedPetMesh({ name: g.species, role: g.role, art: g.art });
+  petLimbs = saved;
+  mesh.scale.setScalar(2.3);
+  const crown = new THREE.Group();
+  const gold = stdMat(0xfacc15, { metalness: 0.8, roughness: 0.25, emissive: 0x854d0e, emissiveIntensity: 0.3 });
+  const band = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.19, 0.08, 12, 1, true), gold);
+  crown.add(band);
+  for (let i = 0; i < 5; i++) {
+    const a = i / 5 * Math.PI * 2;
+    const spike = new THREE.Mesh(new THREE.ConeGeometry(0.04, 0.13, 6), gold);
+    spike.position.set(Math.cos(a) * 0.17, 0.09, Math.sin(a) * 0.17); crown.add(spike);
+  }
+  crown.position.set(0, 1.0, 0.3);
+  mesh.add(crown);
+  const holder = new THREE.Group();
+  holder.add(mesh);
+  const tag = createSignBoardSprite(`👑 ${g.species} • Lv ${g.level}`, "#450a0a", "#f87171", "#fecaca");
+  tag.position.set(0, 3.9, 0); tag.scale.set(3.4, 0.96, 1);
+  holder.add(tag);
+  holder.position.set(x, 0, z);
+  const slumber = createSignBoardSprite("💤 Returns tomorrow", "#1e293b", "#94a3b8", "#cbd5e1");
+  slumber.position.set(x, 2.2, z); slumber.scale.set(2.8, 0.8, 1);
+  propsGroup.add(slumber);
+  propsGroup.add(holder);
+  holder.userData = { type: "guardian", zone, label: g.species, ringMat };
+  addCollider(x, z, 1.2);
+  zoneGuardian = { group: holder, mesh, zone, slumber, ringMat };
+  animatedProps.push({ type: "guardian", mesh, ringMat });
+  zoneMarkers.push({ kind: "guardian", x, z, icon: "👑" });
+  refreshGuardianState();
+}
+function refreshGuardianState() {
+  if (!zoneGuardian) return;
+  const char = getActiveChar();
+  const asleep = Zones.guardianDoneToday(char, zoneGuardian.zone.id);
+  zoneGuardian.group.visible = !asleep;
+  zoneGuardian.slumber.visible = asleep;
+  const i = interactiveObjects.indexOf(zoneGuardian.group);
+  if (asleep && i >= 0) interactiveObjects.splice(i, 1);
+  if (!asleep && i < 0) interactiveObjects.push(zoneGuardian.group);
+  const m = zoneMarkers.find(mk => mk.kind === "guardian");
+  if (m) m.dim = asleep;
+}
+
+// ---------- ZONE LAYOUT ----------
+// Places the shared zone features. Hubs keep their hand-built center and only
+// get portals, chests, a waystone and outer scenery.
+function placeZoneFeatures(zone, isHub) {
+  trailSegments = [];
+  const R = zone.radius;
+  const rnd = mulberry32(seedFrom(zone.id));
+  const reserved = [];
+  const reserve = (x, z, r) => reserved.push({ x, z, r });
+  const free = (x, z, r) => reserved.every(p => Math.hypot(x - p.x, z - p.z) > p.r + r) && distToTrails(x, z) > 1.6 + r;
+  const ang = (deg, d) => { const a = deg * Math.PI / 180; return { x: Math.sin(a) * d, z: -Math.cos(a) * d }; };
+  const portalDegs = zone.links.map(l => l.deg);
+  const nearPortal = deg => portalDegs.some(p => Math.abs(((deg - p + 540) % 360) - 180) < 28);
+
+  const center = isHub ? { x: -3, z: -9.5 } : { x: 0, z: 0 };
+  if (isHub) reserve(0, 0, 17.5);
+  else { reserve(0, 0, 4.5); addFlatPad(0, 0, 4); }
+
+  // Portals + trails toward them.
+  zone.links.forEach(link => {
+    const p = portalPos(link, zone);
+    createPortal(p.x, p.z, link, zone);
+    reserve(p.x, p.z, 3.2);
+    addFlatPad(p.x, p.z, 2.5);
+    const start = isHub ? ang(link.deg, 13) : ang(link.deg, 2.5);
+    const mid = ang(link.deg + (rnd() - 0.5) * 22, (R + (isHub ? 13 : 2)) / 2);
+    const end = ang(link.deg, R - 4.2);
+    createTrail([[start.x, start.z], [mid.x, mid.z], [end.x, end.z]], 2.3, trailColorFor(zone));
+  });
+
+  createWaystone(center.x, center.z);
+  if (!isHub) {
+    createWorldSignpost(-2.6, 0, 2.4, zone.name.toUpperCase(), 0xa78bfa, "#2e1065", "#a78bfa");
+    // small stone plaza around the waystone
+    const plaza = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 3.4, 0.12, 24), stdMat(trailColorFor(zone), { roughness: 0.9 }));
+    plaza.position.set(0, 0.05, 0); plaza.receiveShadow = true; propsGroup.add(plaza);
+  }
+
+  // Guardian arena (guards the way forward).
+  let arena = null;
+  if (zone.guardian) {
+    const fwd = zone.links.find(l => l.deg === 0) ? 0 : 0;
+    const side = rnd() < 0.5 ? -1 : 1;
+    const deg = zone.links.length > 1 ? fwd + side * (34 + rnd() * 10) : 0;
+    arena = ang(deg, R * 0.6);
+    createTrail([[0, 0], [arena.x * 0.5 + side * 2, arena.z * 0.5], [arena.x * 0.86, arena.z * 0.86]], 1.8, trailColorFor(zone));
+    createGuardianArena(arena.x, arena.z, zone);
+    reserve(arena.x, arena.z, 6);
+    addFlatPad(arena.x, arena.z, 5);
+  }
+
+  // Chests: one along the way, one hidden near the edge.
+  (zone.chests || []).forEach((chest, i) => {
+    for (let tries = 0; tries < 60; tries++) {
+      const deg = rnd() * 360;
+      if (nearPortal(deg)) continue;
+      const d = chest.hidden ? R - 3.5 - rnd() * 2 : (isHub ? 19 + rnd() * 5 : R * (0.35 + rnd() * 0.2));
+      const p = ang(deg, d);
+      if (!free(p.x, p.z, 2)) continue;
+      createChest(p.x, p.z, chest, zone, Math.atan2(-p.x, -p.z));
+      addFlatPad(p.x, p.z, 1);
+      reserve(p.x, p.z, chest.hidden ? 3.5 : 2.2);
+      break;
+    }
+  });
+
+  // Gathering nodes (wild zones; hubs already have theirs).
+  if (!isHub) (zone.nodes || []).forEach(([kind, label], i, list) => {
+    for (let tries = 0; tries < 50; tries++) {
+      const deg = (i / list.length) * 360 + rnd() * 50;
+      const p = ang(deg, R * (0.28 + rnd() * 0.45));
+      if (!free(p.x, p.z, 1.6)) continue;
+      createResourceNode(p.x, 0, p.z, kind, label);
+      reserve(p.x, p.z, 1.8);
+      addFlatPad(p.x, p.z, 1.1);
+      break;
+    }
+  });
+
+  // Landmarks: ponds, lava pools, craters.
+  (zone.landmarks || []).forEach(lm => {
+    for (let tries = 0; tries < 60; tries++) {
+      const r = 2.6 + rnd() * 2.2;
+      const p = ang(rnd() * 360, (isHub ? 21 : R * 0.3) + rnd() * R * 0.4);
+      if (Math.hypot(p.x, p.z) > R - r - 2 || !free(p.x, p.z, r + 0.5)) continue;
+      createLandmark(lm, p.x, p.z, r, zone);
+      reserve(p.x, p.z, r + 0.6);
+      addFlatPad(p.x, p.z, r + 0.4);
+      break;
+    }
+  });
+
+  // Wild creature groups.
+  if (!isHub) {
+    const groups = 5;
+    for (let i = 0; i < groups; i++) {
+      for (let tries = 0; tries < 50; tries++) {
+        const deg = (i / groups) * 360 + rnd() * 60;
+        const p = ang(deg, R * (0.3 + rnd() * 0.45));
+        if (!reserved.every(q => Math.hypot(p.x - q.x, p.z - q.z) > q.r + 2.5)) continue;
+        spawnWildGroup(p.x, p.z, zone.path, 3, 3.6, zone.levels);
+        reserve(p.x, p.z, 3);
+        break;
+      }
+    }
+  } else {
+    // a couple of extra groups out in the hub's wider fields
+    [70, 250].forEach(deg => { const p = ang(deg + rnd() * 30, 24); spawnWildGroup(p.x, p.z, zone.path, 2, 3.2, zone.levels); reserve(p.x, p.z, 3); });
+  }
+
+  scatterProps(zone, rnd, free, reserve, isHub);
+
+  // Arrival point.
+  const arrival = window.zoneArrival || {};
+  if (arrival.from) {
+    const back = zone.links.find(l => l.to === arrival.from);
+    if (back) {
+      const p = ang(back.deg, R - 11);
+      return { x: p.x, z: p.z, yaw: Math.atan2(-p.x, -p.z) };
+    }
+  }
+  if (isHub) return null;
+  return { x: 2.8, z: 1.8, yaw: Math.PI };
+}
+
+function buildWildZone(zone) {
+  return placeZoneFeatures(zone, false);
+}
+
+const SCATTER_RADIUS = {
+  tree: 1.0, pine: 0.9, bush: 0.8, flower: 0.4, rock: 1.0, mushroom: 0.6, giantMushroom: 1.4, deadTree: 0.8, log: 1.2,
+  lavaRock: 1.1, crystal: 0.9, iceSpike: 0.9, coral: 0.8, jellyPlant: 0.7, scrap: 1.2, pylon: 0.7, console: 1.0,
+  pillar: 1.0, brazier: 0.7, ruin: 1.3
+};
+function scatterProps(zone, rnd, free, reserve, isHub) {
+  const R = zone.radius;
+  const crystals = zone.crystal || [0x67e8f9, 0xa78bfa];
+  (zone.scatter || []).forEach(([type, count]) => {
+    let placed = 0;
+    for (let tries = 0; tries < count * 10 && placed < count; tries++) {
+      const a = rnd() * Math.PI * 2;
+      // most props inside the playable area, ~30% out on the hills to frame the zone
+      const outer = rnd() < 0.3;
+      const minR = isHub ? 18.5 : 5.5;
+      const d = outer ? R + 1 + rnd() * 9 : minR + Math.sqrt(rnd()) * (R - 1.5 - minR);
+      const x = Math.cos(a) * d, z = Math.sin(a) * d;
+      const pr = SCATTER_RADIUS[type] || 1;
+      if (!outer && !free(x, z, pr)) continue;
+      const s = 0.8 + rnd() * 0.5;
+      createScatterProp(type, x, z, s, rnd, zone, crystals);
+      if (!outer) reserve(x, z, pr * 0.6);
+      placed++;
+    }
+  });
+}
+
+function createScatterProp(type, x, z, s, rnd, zone, crystals) {
+  const before = propsGroup.children.length;
+  switch (type) {
+    case "tree": createTree(x, 0, z); break;
+    case "pine": createPineTree(x, z, s, zone.snowy); break;
+    case "bush": createBush(x, 0, z); break;
+    case "flower": createFlowerPatch(x, 0, z, [0xf43f5e, 0xfacc15, 0x38bdf8, 0xa78bfa][Math.floor(rnd() * 4)]); break;
+    case "rock": createRock(x, 0, z, zone.snowy ? 0x94a3b8 : (zone.ground && zone.ground.style === "ash" ? 0x3f3f46 : undefined)); break;
+    case "mushroom": createMushroomCluster(x, 0, z, [0xef4444, 0x38bdf8, 0xf59e0b, 0xa78bfa][Math.floor(rnd() * 4)]); break;
+    case "giantMushroom": createGiantMushroom(x, z, s, [0xa78bfa, 0x38bdf8, 0xf472b6, 0x34d399][Math.floor(rnd() * 4)]); break;
+    case "deadTree": createDeadTree(x, z, s, rnd); break;
+    case "log": createLog(x, z, rnd); break;
+    case "lavaRock": createLavaRock(x, z, s); break;
+    case "crystal": createCrystalCluster(x, z, s, crystals[Math.floor(rnd() * crystals.length)], rnd); break;
+    case "iceSpike": createCrystalCluster(x, z, s * 1.2, 0xbae6fd, rnd, true); break;
+    case "coral": createCoral(x, z, s, [0xf472b6, 0xfb923c, 0x2dd4bf, 0xa78bfa][Math.floor(rnd() * 4)], rnd); break;
+    case "jellyPlant": createJellyPlant(x, z, s, [0x5eead4, 0xf0abfc, 0x93c5fd][Math.floor(rnd() * 3)]); break;
+    case "scrap": createScrapPile(x, z, rnd); break;
+    case "pylon": createSciFiPylon(x, 0, z, zone.pylonCore); break;
+    case "console": createSciFiConsole(x, 0, z); break;
+    case "pillar": createCastlePillar(x, 0, z); break;
+    case "brazier": createCitadelBrazier(x, 0, z); break;
+    case "ruin": createRuin(x, z, rnd); break;
+  }
+  // a little random turn so repeated props don't look stamped
+  for (let i = before; i < propsGroup.children.length; i++) propsGroup.children[i].rotation.y += rnd() * Math.PI * 2;
+}
+
+// ---------- BIOME PROPS ----------
+function createPineTree(x, z, s = 1, snowy = false) {
+  const g = new THREE.Group();
+  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.28, 1.4, 8), stdMat(0x5b3a1e, { roughness: 0.9 }));
+  trunk.position.y = 0.7; trunk.castShadow = true; g.add(trunk);
+  const leaf = stdMat(snowy ? 0x2f5d4a : 0x1f5a3a, { roughness: 0.85 });
+  const snow = stdMat(0xf8fafc, { roughness: 0.9 });
+  [[1.35, 1.6, 1.2], [1.05, 1.4, 2.1], [0.7, 1.2, 2.9]].forEach(([r, h, y]) => {
+    const cone = new THREE.Mesh(new THREE.ConeGeometry(r, h, 9), leaf);
+    cone.position.y = y; cone.castShadow = true; g.add(cone);
+    if (snowy) { const cap = new THREE.Mesh(new THREE.ConeGeometry(r * 0.55, h * 0.4, 9), snow); cap.position.y = y + h * 0.32; g.add(cap); }
+  });
+  g.scale.setScalar(s * 1.15);
+  g.position.set(x, 0, z);
+  propsGroup.add(g);
+  addCollider(x, z, 0.45 * s);
+}
+
+function createGiantMushroom(x, z, s, capHex) {
+  const g = new THREE.Group();
+  const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.42, 2.4, 10), stdMat(0xf5f0e1, { roughness: 0.8 }));
+  stem.position.y = 1.2; stem.castShadow = true; g.add(stem);
+  const cap = new THREE.Mesh(new THREE.SphereGeometry(1.4, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.5),
+    new THREE.MeshStandardMaterial({ color: capHex, emissive: capHex, emissiveIntensity: 0.35, roughness: 0.55 }));
+  cap.position.y = 2.3; cap.scale.set(1, 0.6, 1); cap.castShadow = true; g.add(cap);
+  const dotMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+  for (let i = 0; i < 6; i++) {
+    const a = i * 1.05, dot = new THREE.Mesh(new THREE.SphereGeometry(0.12, 6, 6), dotMat);
+    dot.position.set(Math.cos(a) * 0.85, 2.85 - (i % 2) * 0.12, Math.sin(a) * 0.85); g.add(dot);
+  }
+  g.scale.setScalar(s);
+  g.position.set(x, 0, z);
+  propsGroup.add(g);
+  addCollider(x, z, 0.45 * s);
+}
+
+function createDeadTree(x, z, s, rnd) {
+  const g = new THREE.Group();
+  const bark = stdMat(0x3f2d22, { roughness: 0.95 });
+  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.3, 2.6, 7), bark);
+  trunk.position.y = 1.3; trunk.castShadow = true; g.add(trunk);
+  for (let i = 0; i < 3; i++) {
+    const br = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.1, 1.1, 5), bark);
+    br.position.set(0, 1.6 + i * 0.35, 0); br.rotation.z = (i % 2 ? 1 : -1) * (0.7 + rnd() * 0.4); br.rotation.y = i * 2.1;
+    br.translateY(0.5); g.add(br);
+  }
+  g.scale.setScalar(s);
+  g.position.set(x, 0, z);
+  propsGroup.add(g);
+  addCollider(x, z, 0.35 * s);
+}
+
+function createLog(x, z, rnd) {
+  const g = new THREE.Group();
+  const log = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.36, 2.4, 10), stdMat(0x6b4423, { roughness: 0.9 }));
+  log.rotation.z = Math.PI / 2; log.position.y = 0.3; log.castShadow = true; g.add(log);
+  const moss = new THREE.Mesh(new THREE.SphereGeometry(0.3, 8, 6), stdMat(0x4d7c0f));
+  moss.scale.set(1.6, 0.4, 1); moss.position.set(0.3, 0.6, 0); g.add(moss);
+  g.position.set(x, 0, z);
+  propsGroup.add(g);
+  addCollider(x, z, 0.9);
+}
+
+function createLavaRock(x, z, s) {
+  const g = new THREE.Group();
+  const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(0.8, 0), stdMat(0x27201d, { roughness: 0.95 }));
+  rock.scale.set(1.3, 0.85, 1.1); rock.position.y = 0.45; rock.castShadow = true; g.add(rock);
+  const glow = new THREE.Mesh(new THREE.DodecahedronGeometry(0.45, 0),
+    cachedMat("lavaglow", () => new THREE.MeshStandardMaterial({ color: 0xf97316, emissive: 0xea580c, emissiveIntensity: 1.1 })));
+  glow.position.set(0.35, 0.75, 0.2); g.add(glow);
+  g.scale.setScalar(s);
+  g.position.set(x, 0, z);
+  propsGroup.add(g);
+  addCollider(x, z, 0.85 * s);
+}
+
+function createCrystalCluster(x, z, s, hex, rnd, ice = false) {
+  const g = new THREE.Group();
+  const mat = new THREE.MeshStandardMaterial({ color: hex, emissive: hex, emissiveIntensity: ice ? 0.15 : 0.45, roughness: 0.15, metalness: 0.2, transparent: true, opacity: ice ? 0.85 : 0.92 });
+  for (let i = 0; i < 4; i++) {
+    const h = (ice ? 2.2 : 1.4) * (0.5 + rnd() * 0.7);
+    const c = new THREE.Mesh(new THREE.ConeGeometry(0.22 + rnd() * 0.14, h, 6), mat);
+    c.position.set((rnd() - 0.5) * 0.7, h / 2, (rnd() - 0.5) * 0.7);
+    c.rotation.set((rnd() - 0.5) * 0.5, 0, (rnd() - 0.5) * 0.5);
+    c.castShadow = true; g.add(c);
+  }
+  g.scale.setScalar(s);
+  g.position.set(x, 0, z);
+  propsGroup.add(g);
+  addCollider(x, z, 0.55 * s);
+}
+
+function createCoral(x, z, s, hex, rnd) {
+  const g = new THREE.Group();
+  const mat = new THREE.MeshStandardMaterial({ color: hex, emissive: hex, emissiveIntensity: 0.25, roughness: 0.6 });
+  for (let i = 0; i < 5; i++) {
+    const h = 0.8 + rnd() * 1.2;
+    const b = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.12, h, 6), mat);
+    b.position.set((rnd() - 0.5) * 0.6, h / 2, (rnd() - 0.5) * 0.6);
+    b.rotation.set((rnd() - 0.5) * 0.8, 0, (rnd() - 0.5) * 0.8);
+    g.add(b);
+    const tip = new THREE.Mesh(new THREE.SphereGeometry(0.13, 8, 6), mat);
+    tip.position.copy(b.position); tip.position.y = h; g.add(tip);
+  }
+  g.scale.setScalar(s);
+  g.position.set(x, 0, z);
+  propsGroup.add(g);
+  addCollider(x, z, 0.45 * s);
+}
+
+function createJellyPlant(x, z, s, hex) {
+  const g = new THREE.Group();
+  const stalk = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.08, 1.8, 6), stdMat(0x0f766e));
+  stalk.position.y = 0.9; g.add(stalk);
+  const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.42, 14, 10),
+    new THREE.MeshStandardMaterial({ color: hex, emissive: hex, emissiveIntensity: 0.7, transparent: true, opacity: 0.8 }));
+  bulb.position.y = 2.0; bulb.scale.set(1, 0.8, 1); g.add(bulb);
+  g.scale.setScalar(s);
+  g.position.set(x, 0, z);
+  propsGroup.add(g);
+  addCollider(x, z, 0.3);
+  animatedProps.push({ type: "bob", mesh: bulb, baseY: 2.0, phase: x + z });
+}
+
+function createScrapPile(x, z, rnd) {
+  const g = new THREE.Group();
+  const mats = [stdMat(0x475569, { metalness: 0.6, roughness: 0.4 }), stdMat(0x7f1d1d, { metalness: 0.4 }), stdMat(0x1f2937, { metalness: 0.7 })];
+  for (let i = 0; i < 5; i++) {
+    const b = new THREE.Mesh(new THREE.BoxGeometry(0.4 + rnd() * 0.9, 0.3 + rnd() * 0.7, 0.4 + rnd() * 0.8), mats[i % 3]);
+    b.position.set((rnd() - 0.5) * 1.2, 0.3 + rnd() * 0.3 * i * 0.4, (rnd() - 0.5) * 1.2);
+    b.rotation.set(rnd() * 0.5, rnd() * 3, rnd() * 0.5); b.castShadow = true; g.add(b);
+  }
+  const light = new THREE.Mesh(new THREE.SphereGeometry(0.08, 6, 6), new THREE.MeshBasicMaterial({ color: 0xef4444 }));
+  light.position.y = 1.0; g.add(light);
+  g.position.set(x, 0, z);
+  propsGroup.add(g);
+  addCollider(x, z, 0.9);
+}
+
+function createRuin(x, z, rnd) {
+  const g = new THREE.Group();
+  const stone = stdMat(0x6b7280, { roughness: 0.9 });
+  const h = 1.2 + rnd() * 2.2;
+  const col = new THREE.Mesh(new THREE.BoxGeometry(0.9, h, 0.9), stone);
+  col.position.y = h / 2; col.rotation.z = (rnd() - 0.5) * 0.15; col.castShadow = true; g.add(col);
+  const chunk = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.5, 0.8), stone);
+  chunk.position.set(1.1, 0.25, 0.3); chunk.rotation.y = 0.6; chunk.castShadow = true; g.add(chunk);
+  const moss = new THREE.Mesh(new THREE.SphereGeometry(0.35, 8, 6), stdMat(0x3f6212));
+  moss.scale.set(1.4, 0.4, 1.2); moss.position.set(0, h, 0); g.add(moss);
+  g.position.set(x, 0, z);
+  propsGroup.add(g);
+  addCollider(x, z, 0.7);
+}
+
+function createLandmark(lm, x, z, r, zone) {
+  if (lm.type === "crater") {
+    const crater = new THREE.Mesh(new THREE.RingGeometry(r * 0.75, r, 28), new THREE.MeshStandardMaterial({ color: 0x4b4f66, side: THREE.DoubleSide, roughness: 1 }));
+    crater.rotation.x = -Math.PI / 2; crater.position.set(x, 0.05, z);
+    const floor = new THREE.Mesh(new THREE.CircleGeometry(r * 0.75, 28), new THREE.MeshStandardMaterial({ color: 0x3b3f55, roughness: 1 }));
+    floor.rotation.x = -Math.PI / 2; floor.position.set(x, 0.03, z);
+    propsGroup.add(crater); propsGroup.add(floor);
+    return;
+  }
+  const isLava = lm.type === "lava";
+  const hex = lm.color || (isLava ? 0xf97316 : 0x38bdf8);
+  const mat = isLava
+    ? new THREE.MeshStandardMaterial({ color: hex, emissive: hex, emissiveIntensity: 0.9, roughness: 0.4 })
+    : new THREE.MeshStandardMaterial({ color: hex, emissive: lm.glow ? hex : 0x000000, emissiveIntensity: lm.glow ? 0.35 : 0, roughness: lm.ice ? 0.1 : 0.15, metalness: 0.3, transparent: !lm.ice, opacity: lm.ice ? 1 : 0.82 });
+  const pool = new THREE.Mesh(new THREE.CircleGeometry(r, 32), mat);
+  pool.rotation.x = -Math.PI / 2; pool.position.set(x, 0.07, z);
+  propsGroup.add(pool);
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(r, 0.22, 6, 32), stdMat(isLava ? 0x1c1917 : 0x78716c));
+  rim.rotation.x = Math.PI / 2; rim.position.set(x, 0.08, z);
+  propsGroup.add(rim);
+  if (isLava) animatedProps.push({ type: "glow", mat, phase: x });
+  // you can walk on ice, but not into water or lava
+  if (!lm.ice) addCollider(x, z, r - 0.3);
 }
 
 function createFlowerPatch(x, y, z, petalHex = 0xf43f5e) {
@@ -741,9 +1548,9 @@ function createResourceNode(x, y, z, kind, label) {
   animatedProps.push({ type: "float", mesh: nodeMesh, baseY: 0.65, phase: x * 1.7 + z });
 }
 
-function createRock(x, y, z) {
+function createRock(x, y, z, colorHex = 0x64748b) {
   const rockGeo = new THREE.DodecahedronGeometry(0.8, 1);
-  const rockMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.9 });
+  const rockMat = stdMat(colorHex, { roughness: 0.9 });
   const rock = new THREE.Mesh(rockGeo, rockMat);
   rock.position.set(x, y + 0.36, z);
   rock.scale.set(1.3, 0.72, 1.1);
@@ -821,7 +1628,7 @@ function createSciFiConsole(x, y, z) {
   addCollider(x, z, 0.85);
 }
 
-function createSciFiPylon(x, y, z) {
+function createSciFiPylon(x, y, z, coreHex) {
   const group = new THREE.Group();
   const colGeo = new THREE.CylinderGeometry(0.32, 0.42, 3.2, 10);
   const colMat = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.65, roughness: 0.35 });
@@ -832,8 +1639,8 @@ function createSciFiPylon(x, y, z) {
 
   const coreGeo = new THREE.OctahedronGeometry(0.45, 1);
   const coreMat = new THREE.MeshStandardMaterial({
-    color: 0xa855f7,
-    emissive: 0x7e22ce,
+    color: coreHex || 0xa855f7,
+    emissive: coreHex || 0x7e22ce,
     emissiveIntensity: 0.8
   });
   const core = new THREE.Mesh(coreGeo, coreMat);
@@ -1325,6 +2132,7 @@ function updatePlayer(dt) {
   worldClock += dt * 1.2;
   updateAnimatedProps();
   updateWildCreatures(dt);
+  updateParticles(dt);
 
   const blocked = Boolean(document.querySelector(".modal:not(.hidden), .overlay-screen:not(.hidden)"));
   const locked = Date.now() < actionLockUntil;
@@ -1362,19 +2170,23 @@ function updatePlayer(dt) {
     playerMesh.position.x += Math.sin(playerYaw) * moveSpeedCurrent * dt;
     playerMesh.position.z += Math.cos(playerYaw) * moveSpeedCurrent * dt;
     resolveObstacleCollisions();
+    const maxR = terrainRadius - 0.8;
     const r = Math.hypot(playerMesh.position.x, playerMesh.position.z);
-    if (r > WORLD_RADIUS) {
-      playerMesh.position.x *= WORLD_RADIUS / r;
-      playerMesh.position.z *= WORLD_RADIUS / r;
+    if (r > maxR) {
+      playerMesh.position.x *= maxR / r;
+      playerMesh.position.z *= maxR / r;
     }
   }
   playerMesh.rotation.y = playerYaw;
 
-  // Jump & gravity
+  // Jump & gravity (ground follows the terrain)
+  const groundY = heightAt(playerMesh.position.x, playerMesh.position.z);
   if (!playerOnGround) {
     playerVelY -= 18 * dt;
     playerMesh.position.y += playerVelY * dt;
-    if (playerMesh.position.y <= 0) { playerMesh.position.y = 0; playerVelY = 0; playerOnGround = true; }
+    if (playerMesh.position.y <= groundY) { playerMesh.position.y = groundY; playerVelY = 0; playerOnGround = true; }
+  } else {
+    playerMesh.position.y = groundY;
   }
 
   if (playerHero) playerHero.setLocomotion(moveSpeedCurrent / 5.4);
@@ -1390,26 +2202,31 @@ function updatePlayer(dt) {
     petGroup.position.x += (desiredPetX - prevX) * follow;
     petGroup.position.z += (desiredPetZ - prevZ) * follow;
     const step = Math.hypot(petGroup.position.x - prevX, petGroup.position.z - prevZ);
-    petGroup.position.y = step > 0.004 ? Math.abs(Math.sin(worldClock * 9)) * 0.08 : 0;
+    petGroup.position.y = heightAt(petGroup.position.x, petGroup.position.z) + (step > 0.004 ? Math.abs(Math.sin(worldClock * 9)) * 0.08 : 0);
     updatePetLimbAnimation(Math.min(1.3, step / (dt * 4)));
     if (step > 0.004) petGroup.rotation.y = Math.atan2(petGroup.position.x - prevX, petGroup.position.z - prevZ);
   }
   if (petRingMesh && petGroup) {
     petRingMesh.position.x = petGroup.position.x;
     petRingMesh.position.z = petGroup.position.z;
+    petRingMesh.position.y = heightAt(petGroup.position.x, petGroup.position.z) + 0.03;
   }
 
   // Camera
   cameraDist += (targetCameraDist - cameraDist) * Math.min(1, dt * 8);
   const horiz = Math.cos(cameraPitch) * cameraDist;
   const vert = Math.sin(cameraPitch) * cameraDist;
-  const lookY = playerMesh.position.y * 0.5 + 1.3;
-  camera.position.set(
-    playerMesh.position.x - Math.sin(cameraYaw) * horiz,
-    lookY + vert,
-    playerMesh.position.z - Math.cos(cameraYaw) * horiz
-  );
+  const lookY = groundY + (playerMesh.position.y - groundY) * 0.5 + 1.3;
+  const camX = playerMesh.position.x - Math.sin(cameraYaw) * horiz;
+  const camZ = playerMesh.position.z - Math.cos(cameraYaw) * horiz;
+  camera.position.set(camX, Math.max(lookY + vert, heightAt(camX, camZ) + 0.7), camZ);
   camera.lookAt(playerMesh.position.x, lookY, playerMesh.position.z);
+
+  if (sunLightRef) {
+    sunLightRef.position.set(playerMesh.position.x + 14, groundY + 24, playerMesh.position.z + 12);
+    sunLightRef.target.position.set(playerMesh.position.x, groundY, playerMesh.position.z);
+  }
+  if (++minimapFrame % 5 === 0) updateMinimap();
 
   if (!blocked) checkInteractions();
   else updateWorldPrompt("");
@@ -1428,6 +2245,24 @@ function updateAnimatedProps() {
       item.blades.forEach((b, idx) => { b.rotation.z = wind + Math.sin(idx) * 0.12; });
     } else if (item.type === "egg" && item.mesh) {
       item.mesh.rotation.z = Math.sin(worldClock * 3) * 0.08;
+    } else if (item.type === "portal") {
+      item.mesh.rotation.z += 0.03;
+      item.ring.rotation.z -= 0.015;
+    } else if (item.type === "bob" && item.mesh) {
+      item.mesh.position.y = item.baseY + Math.sin(worldClock * 1.4 + item.phase) * 0.12;
+    } else if (item.type === "glow" && item.mat) {
+      item.mat.emissiveIntensity = 0.75 + Math.sin(worldClock * 2 + item.phase) * 0.25;
+    } else if (item.type === "guardian" && item.mesh) {
+      item.mesh.position.y = Math.abs(Math.sin(worldClock * 1.6)) * 0.12;
+      item.ringMat.opacity = 0.35 + Math.sin(worldClock * 3) * 0.2;
+      if (playerMesh && item.mesh.parent) {
+        const g = item.mesh.parent.position;
+        const want = Math.atan2(playerMesh.position.x - g.x, playerMesh.position.z - g.z);
+        let diff = want - item.mesh.rotation.y;
+        while (diff > Math.PI) diff -= Math.PI * 2;
+        while (diff < -Math.PI) diff += Math.PI * 2;
+        if (Math.hypot(playerMesh.position.x - g.x, playerMesh.position.z - g.z) < 14) item.mesh.rotation.y += diff * 0.04;
+      }
     }
   });
   interactiveObjects.forEach(obj => {
@@ -1452,9 +2287,17 @@ function updatePetLimbAnimation(speedRatio) {
 let wildCreatures = [];
 
 function spawnWildGroup(cx, cz, themeName, count, radius = 4, levelRange = null) {
-  const pool = (GAME_DATA.themes[themeName] || GAME_DATA.themes.fablewood).wildPool;
+  const inZone = currentZone && currentZone.pool && themeName !== "meadow";
+  const pool = inZone ? currentZone.pool : (GAME_DATA.themes[themeName] || GAME_DATA.themes.fablewood).wildPool;
+  if (!levelRange && inZone) levelRange = currentZone.levels;
   for (let i = 0; i < count; i++) {
-    const template = { ...pool[Math.floor(Math.random() * pool.length)], originTheme: themeName };
+    let template = { ...pool[Math.floor(Math.random() * pool.length)], originTheme: themeName };
+    // Crossover Rift: some creatures wander in from the other kid Path's matching zone.
+    if (inZone && appState.crossoverActive && Math.random() < 0.3 && window.Zones) {
+      const other = themeName === "fablewood" ? "starlight" : (themeName === "starlight" ? "fablewood" : null);
+      const twin = other && Zones.forPath(other).find(z => z.tier === currentZone.tier);
+      if (twin) template = { ...twin.pool[Math.floor(Math.random() * twin.pool.length)], originTheme: other };
+    }
     spawnWildCreature(template, cx, cz, radius, levelRange);
   }
 }
@@ -1464,7 +2307,8 @@ function spawnWildCreature(template, cx, cz, radius, levelRange) {
   const mesh = createSculptedPetMesh({ name: template.species, role: template.role, art: template.art });
   const limbs = petLimbs;
   petLimbs = saved;
-  mesh.scale.multiplyScalar(0.9);
+  // higher-tier zones have chunkier creatures, so danger reads at a glance
+  mesh.scale.multiplyScalar(0.9 + 0.08 * Math.max(0, ((currentZone && currentZone.tier) || 1) - 1));
   const a = Math.random() * Math.PI * 2, r = Math.random() * radius;
   mesh.position.set(cx + Math.cos(a) * r, 0, cz + Math.sin(a) * r);
   propsGroup.add(mesh);
@@ -1500,7 +2344,7 @@ function updateWildCreatures(dt) {
         moving = true;
       }
     }
-    m.position.y = moving ? Math.abs(Math.sin(worldClock * 8 + c.phase)) * 0.06 : 0;
+    m.position.y = heightAt(m.position.x, m.position.z) + (moving ? Math.abs(Math.sin(worldClock * 8 + c.phase)) * 0.06 : 0);
     if (c.limbs) {
       const stride = moving ? Math.sin(worldClock * 8 + c.phase) * 0.5 : 0;
       c.limbs.fl.rotation.x = stride; c.limbs.br.rotation.x = stride;
@@ -1519,10 +2363,45 @@ function wildLevelFor(creature) {
 }
 
 let activeWildCreature = null;
+let activeGuardianZone = null;
+
+function zoneLabelForBattle() {
+  if (currentZone && !currentZone.tutorial && currentZone.name) return currentZone.name;
+  const zone = GAME_DATA.themes[(getActiveChar() || {}).theme] || {};
+  return zone.name ? zone.name.split(" (")[0] : "the Wilds";
+}
+
+function openChestObject(obj) {
+  const d = obj.userData;
+  if (!d.ready || (playerHero && playerHero.busy)) return;
+  const acc = getActiveAccount(), char = getActiveChar();
+  if (!acc || !char) return;
+  facePlayerToward(obj.position);
+  actionLockUntil = Date.now() + 1000;
+  moveSpeedCurrent = 0;
+  if (playerHero) playerHero.play("pickup");
+  d.ready = false;
+  setTimeout(() => {
+    setChestOpenVisual(obj, true);
+    Zones.openChest(acc, char, d.zone, d.chest);
+    const m = zoneMarkers.find(mk => mk.chestId === d.chest.id);
+    if (m) { m.dim = true; m.found = true; }
+    if (getActivePet()) window.grantActivePetXp(15 * (d.zone.tier || 1), "Treasure");
+  }, 550);
+}
+
 window.onWildBattleEnded = function (outcome) {
   battleCooldownUntil = Date.now() + 2500;
   const c = activeWildCreature;
   activeWildCreature = null;
+  const guardianZone = activeGuardianZone;
+  activeGuardianZone = null;
+  if (guardianZone && outcome === "won") {
+    const acc = getActiveAccount(), char = getActiveChar();
+    if (acc && char) Zones.onGuardianDefeated(acc, char, guardianZone);
+    refreshGuardianState();
+    refreshPortalStates();
+  }
   if (c && (outcome === "won" || outcome === "captured")) {
     c.alive = false;
     c.mesh.visible = false;
@@ -1572,7 +2451,7 @@ function gatherResourceNode(obj) {
         acc.captureOrbs += 1;
         showPathboundToast("🔮 +1 Capture Orb", `Gathered from ${data.label}.`, "#38bdf8");
       } else {
-        let coins = 20;
+        let coins = 20 * (1 + 0.5 * Math.max(0, ((currentZone && currentZone.tier) || 1) - 1));
         if (char.charClass === "Artisan") coins *= 1.5;
         coins = Math.round(coins * (1 + 0.2 * (t.ar_gather || 0)));
         acc.coins += coins;
@@ -1599,7 +2478,7 @@ function checkInteractions() {
   let best = null, bestDist = Infinity;
   for (const obj of interactiveObjects) {
     const data = obj.userData || {};
-    const range = data.type === "npc" ? 2.8 : data.type === "wild" ? 2.4 : 2.6;
+    const range = data.type === "npc" ? 2.8 : data.type === "wild" ? 2.4 : data.type === "portal" ? 3.2 : data.type === "guardian" ? 4.2 : 2.6;
     const dist = Math.hypot(playerMesh.position.x - obj.position.x, playerMesh.position.z - obj.position.z);
     if (dist < range && dist < bestDist) {
       if (data.type === "resource" && data.nextAvailableAt && now < data.nextAvailableAt) continue;
@@ -1616,6 +2495,19 @@ function checkInteractions() {
       if (!getActivePet()) prompt = "You need a pet to battle — find your egg first!";
       else if (now < battleCooldownUntil) prompt = `${data.label} (catching your breath...)`;
       else prompt = `${key} Battle wild ${data.label}`;
+    } else if (data.type === "portal") {
+      const t = Zones.ZONES[data.to];
+      prompt = data.locked ? `🔒 ${t.name} — ${data.lockReason}` : `${key} Travel to ${t.icon} ${t.name} (Lvl ${t.levels[0]}–${t.levels[1]})`;
+    } else if (data.type === "waystone") {
+      prompt = `${key} Waystone — open World Map`;
+    } else if (data.type === "chest") {
+      prompt = data.ready ? `${key} Open ${data.label}` : `${data.label} (opened — refills tomorrow)`;
+    } else if (data.type === "guardian") {
+      const g = data.zone.guardian;
+      const pet = getActivePet();
+      if (!pet) prompt = "You need a pet to battle!";
+      else if (now < battleCooldownUntil) prompt = `${g.species} (catching your breath...)`;
+      else prompt = `${key} Challenge Guardian ${g.species} (Lvl ${g.level})${pet.level < g.level - 3 ? " ⚠️ Very tough!" : ""}`;
     } else if (window.Onboarding) prompt = Onboarding.promptFor(best) || "";
     else prompt = `${key} ${data.label || "Interact"}`;
   }
@@ -1632,8 +2524,27 @@ function checkInteractions() {
         clearMovementInputs();
         activeWildCreature = data.creature;
         facePlayerToward(best.position);
-        const zone = GAME_DATA.themes[(getActiveChar() || {}).theme] || {};
-        window.startWildBattle(zone.name ? zone.name.split(" (")[0] : "the Wilds", data.creature.template, wildLevelFor(data.creature));
+        window.startWildBattle(zoneLabelForBattle(), data.creature.template, wildLevelFor(data.creature));
+      }
+    } else if (data.type === "portal") {
+      if (!data.locked) { clearMovementInputs(); Zones.travel(data.to, { viaPortal: true }); }
+      else showPathboundToast(`🔒 ${Zones.ZONES[data.to].name}`, data.lockReason, "#f87171");
+    } else if (data.type === "waystone") {
+      clearMovementInputs();
+      const acc = getActiveAccount(), char = getActiveChar();
+      if (acc && char && currentZone && !currentZone.tutorial) Zones.discover(acc, char, currentZone.id);
+      document.getElementById("modal-map").classList.remove("hidden");
+      if (window.onModalOpened) window.onModalOpened("modal-map");
+    } else if (data.type === "chest") {
+      openChestObject(best);
+    } else if (data.type === "guardian") {
+      if (getActivePet() && now >= battleCooldownUntil && typeof window.startWildBattle === "function") {
+        clearMovementInputs();
+        activeWildCreature = null;
+        activeGuardianZone = data.zone.id;
+        facePlayerToward(best.position);
+        const g = data.zone.guardian;
+        window.startWildBattle(`👑 ${data.zone.name} Guardian`, { species: g.species, role: g.role, art: g.art, originTheme: data.zone.path }, g.level, { boss: true, zoneId: data.zone.id });
       }
     } else if (window.Onboarding) Onboarding.interact(best);
   } else if (pressed) {
@@ -1740,6 +2651,21 @@ function buildTutorialMeadow() {
 
   spawnWildGroup(-8, 10, "meadow", 3, 3.2, [1, 2]);
   window.tutorialRefs = { nest, stone };
+}
+
+function updateMinimap() {
+  if (!window.Zones || !playerMesh || !currentZone || document.body.classList.contains("no-hud")) return;
+  const markers = zoneMarkers.filter(m => !m.hidden || m.found ||
+    Math.hypot(m.x - playerMesh.position.x, m.z - playerMesh.position.z) < 12);
+  interactiveObjects.forEach(o => {
+    const d = o.userData || {};
+    if (d.type === "resource") markers.push({ kind: "node", x: o.position.x, z: o.position.z, orb: d.kind === "orb", ready: !(d.nextAvailableAt && Date.now() < d.nextAvailableAt) });
+    else if (d.type === "nest") markers.push({ kind: "poi", x: o.position.x, z: o.position.z, icon: "🥚" });
+    else if (d.type === "pathstone") markers.push({ kind: "poi", x: o.position.x, z: o.position.z, icon: "🔮" });
+    else if (d.type === "npc") markers.push({ kind: "poi", x: o.position.x, z: o.position.z, icon: "❗" });
+  });
+  wildCreatures.forEach(c => { if (c.alive) markers.push({ kind: "wild", x: c.mesh.position.x, z: c.mesh.position.z }); });
+  Zones.drawMinimap({ zone: currentZone, x: playerMesh.position.x, z: playerMesh.position.z, yaw: playerYaw, markers });
 }
 
 function animate() {

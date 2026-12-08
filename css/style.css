@@ -396,3 +396,42 @@ body.no-hud .quest-tracker { display: none !important; }
   #pb-companion-panel { transform: scale(0.85); transform-origin: top left; }
 }
 .creator-note { display: block; width: 100%; opacity: 0.65; margin-top: 4px; }
+
+/* ---------- Zones: minimap, banner, travel fade, world map ---------- */
+#minimap-wrap { position: fixed; top: 86px; right: 10px; width: 150px; height: 150px; z-index: 16; cursor: pointer;
+  filter: drop-shadow(0 4px 12px rgba(0,0,0,0.5)); }
+#minimap-wrap canvas { width: 100%; height: 100%; display: block; }
+body.no-hud #minimap-wrap, body.no-hud .zone-banner { display: none !important; }
+.zone-banner { position: fixed; top: 22%; left: 50%; transform: translateX(-50%); z-index: 30; text-align: center; pointer-events: none;
+  opacity: 0; color: #fff; text-shadow: 0 3px 12px rgba(0,0,0,0.8); }
+.zone-banner.show { animation: zonebanner 3.6s ease forwards; }
+.zone-banner .zb-icon { font-size: 2.6rem; }
+.zone-banner .zb-name { font-size: 2.3rem; font-weight: 900; letter-spacing: 0.04em; color: #fde68a; }
+.zone-banner .zb-sub { font-size: 1rem; opacity: 0.9; letter-spacing: 0.12em; text-transform: uppercase; }
+@keyframes zonebanner { 0% { opacity: 0; transform: translate(-50%, 12px); } 15% { opacity: 1; transform: translate(-50%, 0); } 75% { opacity: 1; } 100% { opacity: 0; } }
+.zone-fade { position: fixed; inset: 0; background: #000; opacity: 0; pointer-events: none; z-index: 40; transition: opacity 0.4s; }
+.zone-fade.on { opacity: 1; }
+.map-note { opacity: 0.9; margin-bottom: 12px; line-height: 1.45; }
+.map-chain { display: flex; flex-direction: column; align-items: stretch; }
+.map-zone { display: grid; grid-template-columns: 56px 1fr auto; gap: 12px; align-items: center; padding: 12px 14px; border-radius: 14px;
+  border: 2px solid rgba(255,255,255,0.18); background: linear-gradient(120deg, color-mix(in srgb, var(--zc) 55%, #000) 0%, rgba(0,0,0,0.45) 70%); }
+.map-zone.here { border-color: #fde047; box-shadow: 0 0 0 2px rgba(253,224,71,0.25); }
+.map-zone.locked { filter: grayscale(0.75); opacity: 0.75; }
+.mz-icon { font-size: 2.3rem; text-align: center; }
+.mz-title { font-weight: 800; font-size: 1.1rem; }
+.mz-title small { font-weight: 600; opacity: 0.75; margin-left: 6px; }
+.mz-line { font-size: 0.85rem; opacity: 0.9; margin-top: 3px; }
+.mz-line.warn { color: #fca5a5; }
+.mz-chip { display: inline-block; margin-top: 4px; font-size: 0.78rem; padding: 2px 9px; border-radius: 999px; background: rgba(0,0,0,0.4); border: 1px solid rgba(255,255,255,0.2); }
+.mz-chip.here { color: #fde047; border-color: #fde047; }
+.mz-chip.locked { color: #fca5a5; border-color: #f87171; }
+.mz-chip.found { color: #67e8f9; border-color: #22d3ee; }
+.mz-link { width: 4px; height: 18px; margin: 0 auto; background: #a78bfa; border-radius: 2px; }
+.mz-link.locked { background: #475569; }
+#modal-battle.boss-battle .modal-content { border-color: #f87171; box-shadow: 0 0 30px rgba(248,113,113,0.35); }
+@media (max-width: 760px) {
+  #minimap-wrap { width: 110px; height: 110px; top: 80px; }
+  .zone-banner .zb-name { font-size: 1.6rem; }
+  .map-zone { grid-template-columns: 40px 1fr; }
+  .mz-act { grid-column: 1 / -1; }
+}

@@ -280,6 +280,7 @@ window.Onboarding = (() => {
       if (typeof buildThemeWorld === "function") buildThemeWorld();
       renderHUD();
       if (window.refreshPathboundLoops) window.refreshPathboundLoops();
+      if (window.Zones) Zones.showBanner(Zones.current(getActiveChar()));
     }, 500);
     setTimeout(() => flash.classList.add("hidden"), 1600);
 

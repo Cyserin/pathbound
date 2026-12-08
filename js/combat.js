@@ -51,7 +51,7 @@ function pickWildCreature(char) {
   return { ...pool[Math.floor(Math.random() * pool.length)], originTheme: theme };
 }
 
-window.startWildBattle = function (zoneLabel, forcedTemplate, forcedLevel) {
+window.startWildBattle = function (zoneLabel, forcedTemplate, forcedLevel, opts = {}) {
   clearAiTimer();
   const acc = getActiveAccount();
   const char = getActiveChar();
@@ -64,7 +64,9 @@ window.startWildBattle = function (zoneLabel, forcedTemplate, forcedLevel) {
 
   const enemyLevel = forcedLevel || Math.max(1, pet.level + Math.floor(Math.random() * 3) - 1);
   const base = petStatsForLevel(template.role, enemyLevel);
-  const enemyMaxHp = Math.round(base.maxHp * 0.8);
+  // Guardians (zone bosses): much tougher, can't be captured, and get angry at half HP.
+  const boss = Boolean(opts.boss);
+  const enemyMaxHp = Math.round(base.maxHp * (boss ? 2.4 : 0.8));
   const player = computePlayerCombatStats(char, pet);
 
   activeBattle = {
@@ -77,7 +79,9 @@ window.startWildBattle = function (zoneLabel, forcedTemplate, forcedLevel) {
     isNewSpecies,
     enemyMaxHp,
     enemyHp: enemyMaxHp,
-    enemyAtk: Math.max(3, Math.round(base.atk * 0.7)),
+    enemyAtk: Math.max(3, Math.round(base.atk * (boss ? 0.82 : 0.7))),
+    boss,
+    enraged: false,
     player,
     playerMaxHp: player.maxHp,
     playerHp: player.maxHp,
@@ -86,11 +90,14 @@ window.startWildBattle = function (zoneLabel, forcedTemplate, forcedLevel) {
     cds: { heavy: 0, heal: 0, guard: 0 },
     busy: false,
     over: false,
-    log: `${isNewSpecies ? "✨ NEW SPECIES! " : ""}A wild Lvl ${enemyLevel} ${template.species} appeared in ${zoneLabel}! Weaken it below 50% HP to try a capture.`
+    log: boss
+      ? `👑 The Guardian ${template.species} (Lvl ${enemyLevel}) rises to face you! Guardians can't be captured — use Heavy Strike, Heal and Guard wisely!`
+      : `${isNewSpecies ? "✨ NEW SPECIES! " : ""}A wild Lvl ${enemyLevel} ${template.species} appeared in ${zoneLabel}! Weaken it below 50% HP to try a capture.`
   };
 
   saveState();
-  document.getElementById("battle-title").textContent = `⚔️ ${zoneLabel}`;
+  document.getElementById("battle-title").textContent = boss ? zoneLabel : `⚔️ ${zoneLabel}`;
+  document.getElementById("modal-battle").classList.toggle("boss-battle", boss);
   document.getElementById("modal-battle").classList.remove("hidden");
   renderBattleModal();
   scheduleAutonomousTurn();
@@ -165,7 +172,7 @@ function renderBattleModal() {
     <div id="battle-enemy-sprite" class="battle-sprite">${safeArtHtml(b.enemyArt, b.enemyName)}</div>
     <div>
       <h3>${escapeHtml(b.enemyName)}</h3>
-      <p>Wild Lvl ${b.enemyLevel} • ${b.enemyRole}${speciesTag}</p>
+      <p>${b.boss ? `👑 Guardian Lvl ${b.enemyLevel}${b.enraged ? " • 😡 Enraged" : ""}` : `Wild Lvl ${b.enemyLevel}`} • ${b.enemyRole}${b.boss ? "" : speciesTag}</p>
       <div class="hp-bar-wrap"><div class="hp-bar enemy-hp" style="width:${ePct}%"></div></div>
       <small>HP: ${Math.max(0, b.enemyHp)} / ${b.enemyMaxHp}</small>
     </div>`;
@@ -174,14 +181,14 @@ function renderBattleModal() {
 
   const off = b.busy || b.over || autoAiEnabled;
   const dis = cond => (off || cond) ? "disabled" : "";
-  const canCapture = b.enemyHp / b.enemyMaxHp <= CAPTURE_HP_THRESHOLD;
+  const canCapture = !b.boss && b.enemyHp / b.enemyMaxHp <= CAPTURE_HP_THRESHOLD;
   document.getElementById("battle-actions").innerHTML = `
     <button class="btn-action" ${dis(false)} onclick="playerBattleAction('attack')">⚔️ Attack</button>
     <button class="btn-action" ${dis(b.cds.heavy > 0)} onclick="playerBattleAction('heavy')">💥 ${cdLabel(b, "heavy", "Heavy Strike")}</button>
     <button class="btn-action" ${dis(b.cds.heal > 0)} onclick="playerBattleAction('heal')">💚 ${cdLabel(b, "heal", "Heal")}</button>
     <button class="btn-action" ${dis(b.cds.guard > 0)} onclick="playerBattleAction('guard')">🛡️ ${cdLabel(b, "guard", "Guard")}</button>
-    <button class="btn-action" ${dis(!canCapture)} onclick="playerBattleAction('capture')">🔮 Capture (${acc.captureOrbs})</button>
-    <button class="btn-small" ${b.over ? "disabled" : ""} onclick="buyCaptureOrbInBattle()">+Orb (25c)</button>
+    ${b.boss ? `<button class="btn-action" disabled>👑 Can't capture Guardians</button>` : `<button class="btn-action" ${dis(!canCapture)} onclick="playerBattleAction('capture')">🔮 Capture (${acc.captureOrbs})</button>
+    <button class="btn-small" ${b.over ? "disabled" : ""} onclick="buyCaptureOrbInBattle()">+Orb (25c)</button>`}
     <button class="btn-small" ${b.over ? "disabled" : ""} onclick="toggleAutoAi()">🤖 Auto: ${autoAiEnabled ? "ON" : "OFF"}</button>
   `;
 }
@@ -217,6 +224,7 @@ window.playerBattleAction = function (type, isAi = false) {
   const p = b.player;
 
   if (type === "capture") {
+    if (b.boss) { b.log = "Guardians can't be captured — defeat it instead!"; return renderBattleModal(); }
     const hpRatio = b.enemyHp / b.enemyMaxHp;
     if (hpRatio > CAPTURE_HP_THRESHOLD) {
       b.log = `${b.enemyName} is too strong to capture (${Math.ceil(hpRatio * 100)}% HP). Get it to 50% or less!`;
@@ -278,7 +286,7 @@ window.playerBattleAction = function (type, isAi = false) {
   if (b.enemyHp <= 0) {
     b.over = true;
     const reward = Progression.battleVictory(acc, { name: b.enemyName, level: b.enemyLevel });
-    b.log += ` Victory! +${reward.coins} Pet Coins & +${reward.xp} XP!`;
+    b.log += b.boss ? ` 👑 The Guardian is defeated! +${reward.coins} Pet Coins & +${reward.xp} XP!` : ` Victory! +${reward.coins} Pet Coins & +${reward.xp} XP!`;
     renderBattleModal();
     return finishBattleAfterDelay("won");
   }
@@ -315,9 +323,17 @@ function enemyTurn(pet) {
     if (incoming > 0) triggerCombatAnimation(playerSprite(), "anim-hit", `-${incoming}`, "damage");
     else if (absorbed > 0) triggerCombatAnimation(playerSprite(), "anim-shield", "BLOCKED", "shield");
 
+    if (b.boss && !b.enraged && b.enemyHp > 0 && b.enemyHp / b.enemyMaxHp <= 0.5) {
+      b.enraged = true;
+      b.enemyAtk = Math.round(b.enemyAtk * 1.25);
+      b.log += ` 😡 ${b.enemyName} is ENRAGED — its attacks get stronger!`;
+    }
+
     if (b.playerHp <= 0) {
       b.over = true;
-      b.log += ` ${pet.name} is worn out and retreats to rest. Try again soon!`;
+      b.log += b.boss
+        ? ` ${pet.name} is worn out. Level up, train talents, and challenge the Guardian again!`
+        : ` ${pet.name} is worn out and retreats to rest. Try again soon!`;
       renderBattleModal();
       return finishBattleAfterDelay("lost");
     }
