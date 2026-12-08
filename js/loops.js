@@ -96,7 +96,7 @@
       card.style.opacity = "0";
       card.style.transform = "translateX(16px)";
       setTimeout(() => card.remove(), 380);
-    }, 3600);
+    }, 7000);
   }
 
   function syncUiAndSave() {
