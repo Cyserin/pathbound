@@ -516,3 +516,27 @@ body.no-hud #minimap-wrap, body.no-hud .zone-banner { display: none !important; 
 .spire-board small { opacity: 0.8; margin-left: 4px; }
 .spire-title-pick select { margin-left: 6px; }
 @media (max-width: 640px) { .spire-grid { grid-template-columns: 1fr; } }
+
+/* ---------- Phase 8: Ascension, Sigil Shop, Weekly Spire ---------- */
+.spire-tabs { margin-bottom: 10px; flex-wrap: wrap; }
+.echo-btn { border-color: #a78bfa; color: #ede9fe; }
+.sigil-bank { padding: 10px 14px; border-radius: 12px; background: rgba(46,16,101,0.45); border: 1px solid rgba(192,132,252,0.5); margin-bottom: 10px; font-size: 1.05rem; }
+.sigil-bank small { display: block; opacity: 0.8; font-size: 0.78rem; margin-top: 2px; }
+.shop-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(165px, 1fr)); gap: 8px; margin-bottom: 12px; }
+.shop-item { background: rgba(0,0,0,0.3); border: 1px solid rgba(192,132,252,0.35); border-radius: 12px; padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; }
+.shop-item.owned { border-color: rgba(74,222,128,0.5); }
+.shop-item.on { border-color: #4ade80; box-shadow: 0 0 12px rgba(74,222,128,0.35); }
+.shop-item-head { display: flex; align-items: center; gap: 6px; }
+.shop-icon { font-size: 1.3rem; }
+.shop-swatch { width: 14px; height: 14px; border-radius: 50%; display: inline-block; flex-shrink: 0; }
+.shop-item small { opacity: 0.8; }
+.week-event { font-size: 0.95rem; padding: 8px 10px; border-radius: 10px; background: rgba(56,189,248,0.12); border: 1px solid rgba(56,189,248,0.45); }
+.week-goal { display: flex; flex-direction: column; gap: 3px; padding: 6px 10px; border-radius: 10px; background: rgba(0,0,0,0.25); }
+.week-goal.done { opacity: 0.75; outline: 1px solid rgba(74,222,128,0.5); }
+.week-goal small { opacity: 0.85; }
+.week-bar { height: 6px; background: #1e293b; border-radius: 4px; overflow: hidden; }
+.week-bar > div { height: 100%; background: linear-gradient(90deg, #38bdf8, #c084fc); }
+.asc-mark { color: #f0abfc; text-shadow: 0 0 6px rgba(240,171,252,0.7); font-size: 0.85em; letter-spacing: 1px; }
+.trait-chip.asc-chip { background: rgba(240,171,252,0.16); border-color: rgba(240,171,252,0.6); color: #fae8ff; }
+.trait-chip.rush-chip { background: rgba(250,204,21,0.14); border-color: rgba(250,204,21,0.55); color: #fef9c3; }
+.asc-btn { margin-top: 6px; border-color: #f0abfc; color: #fae8ff; }

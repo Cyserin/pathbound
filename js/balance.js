@@ -15,10 +15,20 @@
   const BOSS = { hp: 2.0, atk: 0.9, grow: 0.025, enrage: 1.2 };
   const ELITE = { chance: 0.1, hp: 1.5, atk: 1.1, levelsOver: [1, 2], reward: 1.5, minTier: 1 };
   const GUARDIAN_REMATCH_MAX = 6;
+  // Phase 8: past Lvl GROW.softCap, enemy stat growth slows to GROW.after of its
+  // normal rate. Pets stop gaining multipliers (5★, full talents) around Lvl 15–30,
+  // so without this the endless Mythic zones turned unwinnable past ~Lvl 45
+  // (sim: on-level wilds 74% at Lvl 50, 40% at Lvl 60). Ascension adds the rest.
+  const GROW = { softCap: 30, after: 0 };
   // Phase 7: Mythic Spire — an endless ladder in each Path's Mythic (tier-5) zone.
   // Floor N is Lvl BASE_LEVEL + N. Every WARDEN_EVERY-th floor is a Warden (an old
   // Guardian with Guardian stats); other floors are Champions (Elite stats).
-  const SPIRE = { baseLevel: 20, wardenEvery: 5, wardenBonusLevel: 1, dailyKeys: 3, choreKeysMax: 3, milestoneEvery: 5 };
+  // Phase 8: ⚜️ Sigils per Spire win (milestone + weekly Sigils live in spire.js).
+  // Sim (Dec 8, softCap 30): a Spire floor is ~80% wins when pet level ≈ 20 + floor
+  // (floors 10–40), ~50% about 8–10 levels earlier. A kid gaining 2–3 pet levels a day
+  // with 4 keys earns ~75–150 Sigils a week → an aura every week or so.
+  const SPIRE = { baseLevel: 20, wardenEvery: 5, wardenBonusLevel: 1, dailyKeys: 3, choreKeysMax: 3, milestoneEvery: 5,
+    sigils: { champion: 2, warden: 5, echo: 1 } };
 
   // ---------- LEVELS ----------
   function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
@@ -52,7 +62,8 @@
   // base = petStatsForLevel(role, level); fx = species trait effects.
   function enemyStats(base, level, fx, opts = {}) {
     const v = k => (fx && fx[k]) || 0;
-    const L = Math.max(0, level - 1);
+    const raw = Math.max(0, level - 1), cap = GROW.softCap - 1;
+    const L = raw <= cap ? raw : cap + (raw - cap) * GROW.after;
     let hpMult, atkMult;
     if (opts.boss) { hpMult = BOSS.hp * (1 + BOSS.grow * L); atkMult = BOSS.atk * (1 + BOSS.grow * L); }
     else { hpMult = WILD.hp * (1 + WILD.hpGrow * L); atkMult = WILD.atk * (1 + WILD.atkGrow * L); }
@@ -88,7 +99,7 @@
   }
 
   window.Balance = {
-    WILD, BOSS, ELITE, GUARDIAN_REMATCH_MAX, SPIRE,
+    WILD, BOSS, ELITE, GUARDIAN_REMATCH_MAX, SPIRE, GROW,
     wildLevel, eliteLevel, guardianLevel, spireIsWarden, spireLevel, enemyStats, rewardMult, coinMult, con, conHtml
   };
 })();

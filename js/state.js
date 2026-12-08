@@ -390,6 +390,7 @@ function normalizePet(pet, ownerId) {
   if (typeof pet.bond !== "number") pet.bond = 20;
   if (typeof pet.stars !== "number") pet.stars = 1;
   if (!pet.rankTitle) pet.rankTitle = "Hatchling";
+  if (window.Ascension) Ascension.ensurePet(pet);
   if (typeof pet.maxHp !== "number" || typeof pet.atk !== "number") Object.assign(pet, petStatsForLevel(pet.role, pet.level));
   return pet;
 }
@@ -425,6 +426,8 @@ function normalizeAccount(acc) {
   if (!acc.characters[acc.activeSlotIndex]) acc.activeSlotIndex = 0;
   // Phase 5: shared role talents, role mastery, attunement (+ one-time migration).
   if (window.PetMastery) PetMastery.ensureAccount(acc);
+  // Phase 8: Spire Sigils + cosmetics (owned per account, worn per hero); pet Ascension.
+  if (window.SpireShop) SpireShop.ensureAccount(acc);
   return acc;
 }
 

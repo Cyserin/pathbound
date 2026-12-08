@@ -7,10 +7,19 @@
 //   • 🗝️ Keys: 3 per day + 1 per approved chore (max +3). A key is used when a
 //     fight ends (win or lose) — running away is free.
 //   • Clearing a floor pays coins; every 5 floors pays a milestone (+ a title).
+// Phase 8 adds:
+//   • ⚜️ Spire Sigils for every Spire win (Champion 2, Warden 5, Echo 1, milestones more)
+//     — spent in the Sigil Shop (spireshop.js) and on Pet Ascension (ascension.js).
+//   • 🔁 Echo Trials: replay your best cleared floor for Sigils when the next floor is
+//     too tough (uses a key, no floor coins).
+//   • 📅 Weekly Spire events (one modifier per week, Mon–Sun) + weekly win goals and a
+//     "This Week" leaderboard.
 //
 // Save data lives on the character: char.spire = {
 //   floor: highest floor cleared, day: dayKey, used: keys used today,
-//   bonus: chore keys earned today, title: current title id, titles: [ids] }
+//   bonus: chore keys earned today, bought: Sigil-shop keys bought today,
+//   title: current title id, titles: [ids],
+//   week: { id: weekKey, wins: Spire wins this week, claimed: [goal indexes] } }
 
 (function () {
   const el = id => document.getElementById(id);
@@ -30,11 +39,54 @@
   // Past the last title: every 5 floors still pays this.
   const ENDLESS_MILESTONE = { icon: "🎁", coins: 1000, shards: 5, orbs: 3, treats: 3 };
 
+  // Sigils per milestone (Phase 8); past the last title every 5 floors still pays ENDLESS.
+  const MILESTONE_SIGILS = { 5: 10, 10: 15, 15: 20, 20: 25, 30: 30, 40: 40, 50: 50 };
+  const ENDLESS_SIGILS = 20;
+
+  // ---------- WEEKLY EVENTS (Phase 8) ----------
+  const WEEKLY = [
+    { id: "surge",  icon: "⚜️", name: "Sigil Surge",       desc: "+1 extra Sigil on every Spire win." },
+    { id: "keys",   icon: "🗝️", name: "Keymaster's Week",  desc: "+1 Spire Key every day." },
+    { id: "wrath",  icon: "👑", name: "Warden's Wrath",    desc: "Wardens get angry at 60% HP instead of 50% — but pay double Sigils." },
+    { id: "golden", icon: "🪙", name: "Golden Climb",      desc: "Floor coin bonuses are doubled." },
+    { id: "tide",   icon: "✦",  name: "Ascendant Tide",    desc: "In the Spire, Ascended pets get +5% HP & ATK per rank. Rebirth Rush is ×4." }
+  ];
+  const WEEKLY_GOALS = [
+    { wins: 5,  sigils: 5,  coins: 150 },
+    { wins: 12, sigils: 10, coins: 300, shards: 1 },
+    { wins: 20, sigils: 15, coins: 500, shards: 2, orbs: 2 }
+  ];
+  let gmWeekShift = 0; // GM preview only (this device, not saved)
+
+  // Weeks start on Monday (local time). weekKey = that Monday's dayKey.
+  function mondayOf(date = new Date()) {
+    const d = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+    d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+    return d;
+  }
+  function weekKey(date = new Date()) {
+    const m = mondayOf(date);
+    return window.Progression ? Progression.dayKey(m) : m.toISOString().slice(0, 10);
+  }
+  function weekIndex(date = new Date()) {
+    const m = mondayOf(date);
+    return Math.floor(Date.UTC(m.getFullYear(), m.getMonth(), m.getDate()) / 86400000 / 7);
+  }
+  function weekly(date = new Date()) {
+    const n = WEEKLY.length;
+    return WEEKLY[(((weekIndex(date) + gmWeekShift) % n) + n) % n];
+  }
+  function daysLeftInWeek(date = new Date()) {
+    return 7 - ((date.getDay() + 6) % 7);
+  }
+
   function milestoneFor(floor) {
     if (floor % S().milestoneEvery !== 0) return null;
     return MILESTONES.find(m => m.floor === floor) || (floor > MILESTONES[MILESTONES.length - 1].floor ? { ...ENDLESS_MILESTONE, floor } : null);
   }
-  function titleById(id) { return MILESTONES.find(m => m.id === id) || null; }
+  function titleById(id) {
+    return MILESTONES.find(m => m.id === id) || (window.SpireShop ? SpireShop.TITLES.find(t => t.id === id) : null) || null;
+  }
   function titleText(char) {
     const t = char && char.spire && titleById(char.spire.title);
     return t ? `${t.icon} ${t.title}` : "";
@@ -49,13 +101,21 @@
     sp.bonus = Math.max(0, Number(sp.bonus) || 0);
     if (!Array.isArray(sp.titles)) sp.titles = Object.values(sp.titles || {});
     if (typeof sp.title !== "string") sp.title = "";
-    if (sp.day !== dayKey()) { sp.day = dayKey(); sp.used = 0; sp.bonus = 0; }
+    sp.bought = Math.max(0, Number(sp.bought) || 0);
+    if (sp.day !== dayKey()) { sp.day = dayKey(); sp.used = 0; sp.bonus = 0; sp.bought = 0; }
+    const wk = weekKey();
+    if (!sp.week || typeof sp.week !== "object" || sp.week.id !== wk) sp.week = { id: wk, wins: 0, claimed: [] };
+    sp.week.wins = Math.max(0, Number(sp.week.wins) || 0);
+    if (!Array.isArray(sp.week.claimed)) sp.week.claimed = Object.values(sp.week.claimed || {});
     char.spire = sp;
     return sp;
   }
+  function keysToday(sp) {
+    return S().dailyKeys + (weekly().id === "keys" ? 1 : 0) + sp.bonus + sp.bought;
+  }
   function keysLeft(char) {
     const sp = ensure(char);
-    return sp ? Math.max(0, S().dailyKeys + sp.bonus - sp.used) : 0;
+    return sp ? Math.max(0, keysToday(sp) - sp.used) : 0;
   }
   function nextFloor(char) { return (ensure(char) || { floor: 0 }).floor + 1; }
   function zoneFor(char) {
@@ -112,9 +172,10 @@
   }
 
   // ---------- BATTLE ----------
-  let pending = null; // { floor, zoneId, charSlot }
+  let pending = null; // { floor, zoneId, charSlot, echo }
 
-  function challenge() {
+  // mode: "climb" (next floor) or "echo" (replay your best cleared floor for Sigils).
+  function challenge(mode = "climb") {
     const acc = getActiveAccount(), char = getActiveChar(), pet = getActivePet();
     const zone = zoneFor(char);
     if (!acc || !char || !zone) return;
@@ -122,13 +183,15 @@
     if (!unlocked(acc, char, zone)) { showPathboundToast("🗼 Spire sealed", `Defeat ${zone.guardian.species} to open the Spire.`, "#f87171"); return; }
     if (keysLeft(char) <= 0) { showPathboundToast("🗝️ No Spire Keys left", "Keys refill tomorrow — or finish a chore for a bonus key!", "#f87171"); return; }
     if (typeof activeBattle !== "undefined" && activeBattle) return;
-    const info = floorInfo(char, nextFloor(char));
-    pending = { floor: info.floor, zoneId: zone.id, charSlot: acc.activeSlotIndex };
+    const echo = mode === "echo";
+    if (echo && ensure(char).floor < 1) return;
+    const info = floorInfo(char, echo ? ensure(char).floor : nextFloor(char));
+    pending = { floor: info.floor, zoneId: zone.id, charSlot: acc.activeSlotIndex, echo };
     el("modal-spire").classList.add("hidden");
     if (typeof clearMovementInputs === "function") clearMovementInputs();
     const { warden, from, ...template } = info.foe;
-    window.startWildBattle(`🗼 Mythic Spire • Floor ${info.floor}`, template, info.level,
-      { spire: { floor: info.floor, warden }, boss: warden, elite: !warden, baseLevel: info.level });
+    window.startWildBattle(`🗼 Mythic Spire • ${echo ? "Echo of " : ""}Floor ${info.floor}`, template, info.level,
+      { spire: { floor: info.floor, warden, echo }, boss: warden, elite: !warden, baseLevel: info.level });
   }
 
   function isPending() { return Boolean(pending); }
@@ -152,30 +215,63 @@
       return;
     }
     const info = floorInfo(char, p.floor);
-    if (p.floor <= sp.floor) { saveState(); return; } // already cleared (shouldn't happen)
-    sp.floor = p.floor;
-    // Floor reward (on top of the normal battle reward).
-    const coins = 40 + 10 * p.floor;
-    acc.coins += coins;
-    let extra = "";
-    if (info.warden) { acc.starShards += 1; extra = " • ✨ +1 Star Shard"; Progression.rollLoot(acc, `Spire Warden ${info.foe.species}`, 1); }
-    showPathboundToast(`🗼 Floor ${p.floor} cleared!`, `🪙 +${coins} Pet Coins${extra} • 🗝️ ${left} key${left === 1 ? "" : "s"} left`, "#c084fc");
-    if (info.warden) window.pushRealmChat("Spire", `${char.name} defeated the Warden ${info.foe.species} on Spire Floor ${p.floor}!`);
-    const m = info.milestone;
-    if (m) {
-      acc.coins += m.coins; acc.starShards += m.shards; acc.captureOrbs += m.orbs; acc.petTreats += m.treats;
-      let titleMsg = "";
-      if (m.id && !sp.titles.includes(m.id)) { sp.titles.push(m.id); sp.title = m.id; titleMsg = ` • New title: ${m.icon} ${m.title}!`; }
-      setTimeout(() => showPathboundToast(`${m.icon} Spire Milestone — Floor ${p.floor}!`,
-        `🪙 +${m.coins} • ✨ +${m.shards} Shards • 🔮 +${m.orbs} Orbs • 🍖 +${m.treats} Treats${titleMsg}`, "#facc15"), 900);
-      window.pushRealmChat("Milestone", `${char.name} reached Mythic Spire Floor ${p.floor}${m.id ? ` and earned the title "${m.title}"` : ""}!`);
+    const ev = weekly();
+    const keyMsg = `🗝️ ${left} key${left === 1 ? "" : "s"} left`;
+    // ⚜️ Sigils: Champion 2, Warden 5 (×2 in Warden's Wrath), Echo 1; Sigil Surge +1.
+    const sig = S().sigils;
+    let sigils = p.echo ? sig.echo : info.warden ? sig.warden * (ev.id === "wrath" ? 2 : 1) : sig.champion;
+    if (ev.id === "surge") sigils += 1;
+    SpireShop.addSigils(acc, sigils);
+    if (p.echo) {
+      showPathboundToast(`🔁 Echo of Floor ${p.floor} won!`, `⚜️ +${sigils} Sigil${sigils === 1 ? "" : "s"} • ${keyMsg}`, "#c084fc");
+    } else {
+      if (p.floor <= sp.floor) { countWeeklyWin(acc, char, sp); saveState(); return; } // already cleared (shouldn't happen)
+      sp.floor = p.floor;
+      // Floor reward (on top of the normal battle reward).
+      const coins = floorCoins(p.floor);
+      acc.coins += coins;
+      let extra = "";
+      if (info.warden) { acc.starShards += 1; extra = " • ✨ +1 Star Shard"; Progression.rollLoot(acc, `Spire Warden ${info.foe.species}`, 1); }
+      showPathboundToast(`🗼 Floor ${p.floor} cleared!`, `🪙 +${coins} Pet Coins • ⚜️ +${sigils} Sigils${extra} • ${keyMsg}`, "#c084fc");
+      if (info.warden) window.pushRealmChat("Spire", `${char.name} defeated the Warden ${info.foe.species} on Spire Floor ${p.floor}!`);
+      const m = info.milestone;
+      if (m) {
+        const mSig = MILESTONE_SIGILS[p.floor] || ENDLESS_SIGILS;
+        acc.coins += m.coins; acc.starShards += m.shards; acc.captureOrbs += m.orbs; acc.petTreats += m.treats;
+        SpireShop.addSigils(acc, mSig);
+        let titleMsg = "";
+        if (m.id && !sp.titles.includes(m.id)) { sp.titles.push(m.id); sp.title = m.id; titleMsg = ` • New title: ${m.icon} ${m.title}!`; }
+        setTimeout(() => showPathboundToast(`${m.icon} Spire Milestone — Floor ${p.floor}!`,
+          `🪙 +${m.coins} • ⚜️ +${mSig} Sigils • ✨ +${m.shards} Shards • 🔮 +${m.orbs} Orbs • 🍖 +${m.treats} Treats${titleMsg}`, "#facc15"), 900);
+        window.pushRealmChat("Milestone", `${char.name} reached Mythic Spire Floor ${p.floor}${m.id ? ` and earned the title "${m.title}"` : ""}!`);
+      }
     }
+    countWeeklyWin(acc, char, sp);
     saveState(); renderHUD();
     if (window.refreshPathboundLoops) window.refreshPathboundLoops();
   }
 
+  function floorCoins(floor) {
+    return (40 + 10 * floor) * (weekly().id === "golden" ? 2 : 1);
+  }
+
+  // Each Spire win (climb or Echo) counts toward this week's goals; goals pay once.
+  function countWeeklyWin(acc, char, sp) {
+    sp.week.wins += 1;
+    WEEKLY_GOALS.forEach((g, i) => {
+      if (sp.week.wins < g.wins || sp.week.claimed.includes(i)) return;
+      sp.week.claimed.push(i);
+      acc.coins += g.coins || 0; acc.starShards += g.shards || 0; acc.captureOrbs += g.orbs || 0;
+      SpireShop.addSigils(acc, g.sigils || 0);
+      const parts = [`🪙 +${g.coins}`, `⚜️ +${g.sigils}`, g.shards ? `✨ +${g.shards}` : "", g.orbs ? `🔮 +${g.orbs}` : ""].filter(Boolean).join(" • ");
+      setTimeout(() => showPathboundToast(`📅 Weekly Goal ${i + 1} complete!`, `${g.wins} Spire wins this week: ${parts}`, "#38bdf8"), 1800);
+      if (i === WEEKLY_GOALS.length - 1) window.pushRealmChat("Spire", `${char.name} finished every Spire goal this week!`);
+    });
+  }
+
   // ---------- LEADERBOARD ----------
-  function leaderboard() {
+  // weekly = true → ranks Spire wins this week instead of best floor.
+  function leaderboard(weeklyBoard = false) {
     const viewer = getActiveAccount();
     const rows = [];
     Object.values(appState.accounts || {}).forEach(a => {
@@ -183,17 +279,111 @@
       if (a.isGM && !(viewer && viewer.isGM)) return; // Dad's profile stays hidden
       a.characters.forEach(c => {
         const f = c && c.spire ? Number(c.spire.floor) || 0 : 0;
-        if (f > 0) rows.push({ name: c.name, floor: f, title: titleById(c.spire.title), theme: c.theme, gm: a.isGM });
+        const w = c && c.spire && c.spire.week && c.spire.week.id === weekKey() ? Number(c.spire.week.wins) || 0 : 0;
+        const score = weeklyBoard ? w : f;
+        if (score > 0) rows.push({ name: c.name, floor: f, wins: w, score, title: titleById(c.spire.title), theme: c.theme, gm: a.isGM });
       });
     });
-    return rows.sort((x, y) => y.floor - x.floor).slice(0, 6);
+    return rows.sort((x, y) => y.score - x.score).slice(0, 6);
   }
 
   // ---------- UI ----------
   function mapLine(acc, char, zone) {
     if (!unlocked(acc, char, zone)) return `<div class="mz-line">🗼 Mythic Spire — sealed until ${escapeHtml(zone.guardian.species)} falls</div>`;
     const sp = ensure(char);
-    return `<div class="mz-line spire">🗼 Mythic Spire — best floor ${sp.floor} • 🗝️ ${keysLeft(char)} key${keysLeft(char) === 1 ? "" : "s"} today</div>`;
+    const ev = weekly();
+    return `<div class="mz-line spire">🗼 Mythic Spire — best floor ${sp.floor} • 🗝️ ${keysLeft(char)} key${keysLeft(char) === 1 ? "" : "s"} today • ${ev.icon} ${ev.name}</div>`;
+  }
+
+  let tab = "climb"; // "climb" | "shop" | "week"
+  function setTab(t) { tab = t; render(); }
+
+  function boardHtml(rows, weeklyBoard) {
+    return rows.length
+      ? rows.map((r, i) => `<li><span>${["🥇", "🥈", "🥉"][i] || "▫️"} ${escapeHtml(r.name)}${r.title ? ` <small>${r.title.icon} ${escapeHtml(r.title.title)}</small>` : ""}</span><b>${weeklyBoard ? `${r.wins} win${r.wins === 1 ? "" : "s"}` : `Floor ${r.floor}`}</b></li>`).join("")
+      : `<li><span>${weeklyBoard ? "No Spire wins yet this week — be the first!" : "Nobody has cleared a floor yet — be the first!"}</span></li>`;
+  }
+
+  function weekHtml(acc, char, sp) {
+    const ev = weekly();
+    const d = daysLeftInWeek();
+    const goals = WEEKLY_GOALS.map((g, i) => {
+      const done = sp.week.claimed.includes(i);
+      const pct = Math.min(100, Math.round(sp.week.wins / g.wins * 100));
+      const prize = [`🪙 ${g.coins}`, `⚜️ ${g.sigils}`, g.shards ? `✨ ${g.shards}` : "", g.orbs ? `🔮 ${g.orbs}` : ""].filter(Boolean).join(" • ");
+      return `<div class="week-goal ${done ? "done" : ""}"><div><b>${done ? "✅" : "🎯"} ${g.wins} Spire wins</b> <small>${prize}</small></div>
+        <div class="week-bar"><div style="width:${pct}%"></div></div><small>${Math.min(sp.week.wins, g.wins)} / ${g.wins}</small></div>`;
+    }).join("");
+    return `
+      <div class="spire-grid">
+        <div class="spire-card spire-next">
+          <div class="spire-label">📅 This Week: ${ev.icon} ${ev.name}</div>
+          <div class="week-event">${escapeHtml(ev.desc)}</div>
+          <small class="muted">A new event starts every Monday • ${d} day${d === 1 ? "" : "s"} left</small>
+          <div class="spire-label" style="margin-top:6px;">🎯 Weekly Goals</div>
+          <small class="muted">Every Spire win counts — climbing a new floor or an 🔁 Echo Trial.</small>
+          ${goals}
+        </div>
+        <div class="spire-card">
+          <div class="spire-label">🗓️ Coming up</div>
+          ${[1, 2, 3].map(n => { const dt = new Date(); dt.setDate(dt.getDate() + 7 * n); const e = weekly(dt); return `<div class="spire-floor"><b>${e.icon} ${e.name}</b><span>in ${n} week${n === 1 ? "" : "s"}</span></div>`; }).join("")}
+        </div>
+        <div class="spire-card">
+          <div class="spire-label">🏃 This Week's Climbers</div>
+          <ol class="spire-board">${boardHtml(leaderboard(true), true)}</ol>
+        </div>
+      </div>`;
+  }
+
+  function climbHtml(acc, char, sp, pet) {
+    const keys = keysLeft(char);
+    const info = floorInfo(char, nextFloor(char));
+    const c = pet ? B().con(info.level, pet.level, info.warden ? "boss" : "elite") : null;
+    const portrait = `<div class="spire-art">${window.renderArtHtml ? window.renderArtHtml(info.foe.art, info.foe.species, info.foe.species) : escapeHtml(info.foe.art || "❔")}</div>`;
+    const keyIcons = Array.from({ length: keysToday(sp) }, (_, i) => `<span class="${i < sp.used ? "used" : ""}">🗝️</span>`).join("");
+    const nextMs = MILESTONES.find(m => m.floor > sp.floor);
+    const ladder = [info.floor + 2, info.floor + 1, info.floor].map(f => {
+      const fi = floorInfo(char, f);
+      const tag = fi.warden ? "👑 Warden" : "⚔️ Champion";
+      return `<div class="spire-floor ${f === info.floor ? "next" : ""}"><b>Floor ${f}</b> <span>${tag} • Lvl ${fi.level}</span>${fi.milestone ? ` <span class="spire-ms">${fi.milestone.icon} milestone</span>` : ""}</div>`;
+    }).join("") + (sp.floor ? `<div class="spire-floor done"><b>Floor ${sp.floor}</b> <span>✅ cleared</span></div>` : "");
+    const titles = sp.titles.map(id => titleById(id)).filter(Boolean);
+    const titleSelect = titles.length
+      ? `<label class="spire-title-pick">Show title: <select onchange="Spire.setTitle(this.value)">${titles.map(t => `<option value="${t.id}" ${t.id === sp.title ? "selected" : ""}>${t.icon} ${t.title}</option>`).join("")}<option value="" ${sp.title ? "" : "selected"}>(none)</option></select></label>` : "";
+    const sig = S().sigils, ev = weekly();
+    const climbSig = (info.warden ? sig.warden * (ev.id === "wrath" ? 2 : 1) : sig.champion) + (ev.id === "surge" ? 1 : 0);
+    const echoSig = sig.echo + (ev.id === "surge" ? 1 : 0);
+    const echo = sp.floor >= 1 ? floorInfo(char, sp.floor) : null;
+    const echoBtn = echo
+      ? `<button class="btn-small echo-btn" ${keys && pet ? "" : "disabled"} onclick="Spire.challenge('echo')" title="Fight the ${escapeHtml(echo.foe.species)} on Floor ${echo.floor} again — no floor coins, but it pays Sigils and counts for weekly goals">🔁 Echo Trial: Floor ${echo.floor} (Lvl ${echo.level}) • ⚜️ +${echoSig}</button>`
+      : "";
+    return `
+      <p class="map-note">Climb as high as you can! Each floor is one tough fight — Champions hit hard, and every 5th floor a 👑 Warden returns. Spire foes can't be captured. Keys refill every day, and each approved chore gives a bonus key. Stuck? An 🔁 Echo Trial replays your best floor for Sigils.</p>
+      <div class="spire-grid">
+        <div class="spire-card spire-next">
+          <div class="spire-label">Next: Floor ${info.floor} • ${info.warden ? "👑 Warden" : "⚔️ Champion"}</div>
+          <div class="spire-foe">${portrait}
+            <div><div class="spire-foe-name">${escapeHtml(info.foe.species)}</div>
+            <div class="mz-line">Lvl ${info.level} • ${escapeHtml(info.foe.role)} • from ${escapeHtml(info.foe.from || "")}</div>
+            ${c ? `<div class="mz-line">${B().conHtml(c)}</div>` : ""}</div>
+          </div>
+          <div class="mz-line spire">Win: 🪙 ${floorCoins(info.floor)} • ⚜️ ${climbSig} Sigils${info.warden ? " • ✨ 1 Shard" : ""}</div>
+          ${info.milestone ? `<div class="mz-line spire">${info.milestone.icon} Milestone floor! ${info.milestone.title ? `Title: <b>${info.milestone.title}</b> • ` : ""}🪙 ${info.milestone.coins} • ⚜️ ${MILESTONE_SIGILS[info.floor] || ENDLESS_SIGILS} • ✨ ${info.milestone.shards} • 🔮 ${info.milestone.orbs}</div>` : ""}
+          <div class="spire-keys">${keyIcons}<small>${keys} left today${sp.bonus < S().choreKeysMax ? " • chores give more" : ""}</small></div>
+          <button class="btn-action" ${keys && pet ? "" : "disabled"} onclick="Spire.challenge()">${keys ? `⚔️ Climb to Floor ${info.floor}` : "🗝️ Out of keys — back tomorrow"}</button>
+          ${echoBtn}
+        </div>
+        <div class="spire-card">
+          <div class="spire-label">🗼 The Climb</div>
+          ${ladder}
+          <div class="mz-line">Best: <b>Floor ${sp.floor}</b>${titleText(char) ? ` • ${titleText(char)}` : ""}${nextMs ? ` • Next title at Floor ${nextMs.floor}: ${nextMs.icon} ${nextMs.title}` : ""}</div>
+          ${titleSelect}
+        </div>
+        <div class="spire-card">
+          <div class="spire-label">🏆 Realm Heights</div>
+          <ol class="spire-board">${boardHtml(leaderboard(), false)}</ol>
+        </div>
+      </div>`;
   }
 
   function render() {
@@ -207,55 +397,18 @@
       body.innerHTML = `<div class="spire-sealed">🔒 The Spire Gate is sealed.<br>Defeat 👑 <b>${escapeHtml(zone.guardian.species)}</b> in ${zone.icon} ${escapeHtml(zone.name)} to open it.</div>`;
       return;
     }
-    const keys = keysLeft(char);
-    const info = floorInfo(char, nextFloor(char));
-    const c = pet ? B().con(info.level, pet.level, info.warden ? "boss" : "elite") : null;
-    const portrait = `<div class="spire-art">${window.renderArtHtml ? window.renderArtHtml(info.foe.art, info.foe.species, info.foe.species) : escapeHtml(info.foe.art || "❔")}</div>`;
-    const keyIcons = Array.from({ length: S().dailyKeys + sp.bonus }, (_, i) => `<span class="${i < sp.used ? "used" : ""}">🗝️</span>`).join("");
-    const nextMs = MILESTONES.find(m => m.floor > sp.floor);
-    const ladder = [info.floor + 2, info.floor + 1, info.floor].map(f => {
-      const fi = floorInfo(char, f);
-      const tag = fi.warden ? "👑 Warden" : "⚔️ Champion";
-      return `<div class="spire-floor ${f === info.floor ? "next" : ""}"><b>Floor ${f}</b> <span>${tag} • Lvl ${fi.level}</span>${fi.milestone ? ` <span class="spire-ms">${fi.milestone.icon} milestone</span>` : ""}</div>`;
-    }).join("") + (sp.floor ? `<div class="spire-floor done"><b>Floor ${sp.floor}</b> <span>✅ cleared</span></div>` : "");
-    const board = leaderboard();
-    const boardHtml = board.length
-      ? board.map((r, i) => `<li><span>${["🥇", "🥈", "🥉"][i] || "▫️"} ${escapeHtml(r.name)}${r.title ? ` <small>${r.title.icon} ${escapeHtml(r.title.title)}</small>` : ""}</span><b>Floor ${r.floor}</b></li>`).join("")
-      : `<li><span>Nobody has cleared a floor yet — be the first!</span></li>`;
-    const titles = sp.titles.map(id => titleById(id)).filter(Boolean);
-    const titleSelect = titles.length > 1
-      ? `<label class="spire-title-pick">Show title: <select onchange="Spire.setTitle(this.value)">${titles.map(t => `<option value="${t.id}" ${t.id === sp.title ? "selected" : ""}>${t.icon} ${t.title}</option>`).join("")}<option value="" ${sp.title ? "" : "selected"}>(none)</option></select></label>` : "";
-
-    body.innerHTML = `
-      <p class="map-note">Climb as high as you can! Each floor is one tough fight — Champions hit hard, and every 5th floor a 👑 Warden returns. Spire foes can't be captured. Keys refill every day, and each approved chore gives a bonus key.</p>
-      <div class="spire-grid">
-        <div class="spire-card spire-next">
-          <div class="spire-label">Next: Floor ${info.floor} • ${info.warden ? "👑 Warden" : "⚔️ Champion"}</div>
-          <div class="spire-foe">${portrait}
-            <div><div class="spire-foe-name">${escapeHtml(info.foe.species)}</div>
-            <div class="mz-line">Lvl ${info.level} • ${escapeHtml(info.foe.role)} • from ${escapeHtml(info.foe.from || "")}</div>
-            ${c ? `<div class="mz-line">${B().conHtml(c)}</div>` : ""}</div>
-          </div>
-          ${info.milestone ? `<div class="mz-line spire">${info.milestone.icon} Milestone floor! ${info.milestone.title ? `Title: <b>${info.milestone.title}</b> • ` : ""}🪙 ${info.milestone.coins} • ✨ ${info.milestone.shards} • 🔮 ${info.milestone.orbs}</div>` : ""}
-          <div class="spire-keys">${keyIcons}<small>${keys} left today${sp.bonus < S().choreKeysMax ? " • chores give more" : ""}</small></div>
-          <button class="btn-action" ${keys && pet ? "" : "disabled"} onclick="Spire.challenge()">${keys ? `⚔️ Climb to Floor ${info.floor}` : "🗝️ Out of keys — back tomorrow"}</button>
-        </div>
-        <div class="spire-card">
-          <div class="spire-label">🗼 The Climb</div>
-          ${ladder}
-          <div class="mz-line">Best: <b>Floor ${sp.floor}</b>${titleText(char) ? ` • ${titleText(char)}` : ""}${nextMs ? ` • Next title at Floor ${nextMs.floor}: ${nextMs.icon} ${nextMs.title}` : ""}</div>
-          ${titleSelect}
-        </div>
-        <div class="spire-card">
-          <div class="spire-label">🏆 Realm Heights</div>
-          <ol class="spire-board">${boardHtml}</ol>
-        </div>
-      </div>`;
+    if (window.SpireShop) SpireShop.ensureAccount(acc);
+    const ev = weekly();
+    const tabs = [["climb", "🗼 Climb"], ["shop", `⚜️ Sigil Shop (${acc.sigils || 0})`], ["week", `📅 This Week: ${ev.icon} ${ev.name}`]]
+      .map(([id, label]) => `<button class="btn-small role-tab ${tab === id ? "active" : ""}" onclick="Spire.setTab('${id}')">${label}</button>`).join("");
+    const content = tab === "shop" && window.SpireShop ? SpireShop.renderHtml() : tab === "week" ? weekHtml(acc, char, sp) : climbHtml(acc, char, sp, pet);
+    body.innerHTML = `<div class="role-tabs spire-tabs">${tabs}</div>${content}`;
   }
 
-  function open() {
+  function open(startTab = "climb") {
     const m = el("modal-spire");
     if (!m) return;
+    tab = startTab;
     m.classList.remove("hidden");
     render();
   }
@@ -278,6 +431,13 @@
     showPathboundToast("🗝️ Spire keys refilled", `${keysLeft(char)} keys ready.`, "#c084fc");
     if (!el("modal-spire").classList.contains("hidden")) render();
   }
+  // GM preview: show next week's event on this device (not saved).
+  function gmShiftWeek() {
+    gmWeekShift += 1;
+    const ev = weekly();
+    showPathboundToast("📅 Spire week preview", `${ev.icon} ${ev.name} — ${ev.desc}`, "#38bdf8");
+    if (!el("modal-spire").classList.contains("hidden")) render();
+  }
   function gmSkipFloors(n = 5) {
     const char = getActiveChar();
     const sp = ensure(char);
@@ -289,7 +449,8 @@
 
   window.Spire = {
     MILESTONES, ensure, keysLeft, nextFloor, zoneFor, unlocked, addChoreKey, foeFor, floorInfo,
-    challenge, isPending, onBattleEnded, leaderboard, mapLine, render, open, setTitle, titleText,
-    gmRefillKeys, gmSkipFloors
+    challenge, isPending, onBattleEnded, leaderboard, mapLine, render, open, setTitle, setTab, titleText, titleById,
+    WEEKLY, WEEKLY_GOALS, MILESTONE_SIGILS, weekly, weekKey, keysToday, floorCoins,
+    gmRefillKeys, gmSkipFloors, gmShiftWeek
   };
 })();

@@ -135,6 +135,7 @@
         p.attune = Math.min(100, 30 + (p.level || 1) * 8);
       }
       p.attune = Math.max(0, Math.min(100, Math.round(p.attune)));
+      if (window.Ascension) Ascension.ensurePet(p);
     });
     // One-time move from the old per-pet talents to the shared role trees.
     if (acc.petTalentsV !== 2) {
@@ -213,8 +214,9 @@
     Object.keys(fx).forEach(k => { into[k] = (into[k] || 0) + fx[k] * scale; });
   }
 
-  // Sum of every effect for this pet: shared role talents (× attunement) + species trait.
-  function effectsFor(acc, pet) {
+  // Sum of every effect for this pet: shared role talents (× attunement) + species trait
+  // + Ascension rank (Phase 8). ctx = { spire } for Spire-only weekly bonuses.
+  function effectsFor(acc, pet, ctx = {}) {
     const fx = {};
     if (!pet) return fx;
     const ranks = ((acc && acc.roleTalents) || {})[pet.role] || {};
@@ -226,6 +228,8 @@
       else addFx(fx, t.fx, r * a);
     });
     addFx(fx, traitFor(pet.species, pet.role).fx, 1);
+    const asc = window.Ascension ? Ascension.fx(pet, ctx) : null;
+    if (asc) addFx(fx, asc, 1);
     return fx;
   }
   function enemyEffects(template) {

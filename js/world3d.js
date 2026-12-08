@@ -5,6 +5,7 @@ if (THREE.ColorManagement) THREE.ColorManagement.legacyMode = false;
 
 let scene, camera, renderer;
 let playerMesh, petGroup, petRingMesh;
+let heroAuraMesh = null;     // Phase 8: Sigil Shop hero halo (follows the player)
 let playerHero = null;
 let petLimbs = null;
 let terrainGroup, propsGroup, interactiveObjects = [], animatedProps = [], obstacleColliders = [];
@@ -472,6 +473,7 @@ function buildThemeWorld() {
     if (petGroup) { scene.remove(petGroup); petGroup = null; } // new zone: start fresh beside the player
     createPetBillboard(getActivePet());
   }
+  refreshHeroAura();
 
   let spawn = null;
   if (zone.tutorial) {
@@ -2111,18 +2113,98 @@ function createPetBillboard(pet) {
     scene.add(petGroup);
   }
 
-  const ringGeo = new THREE.RingGeometry(0.34, 0.48, 28);
-  const ringMat = new THREE.MeshBasicMaterial({
-    color: 0xfacc15,
-    side: THREE.DoubleSide,
-    transparent: true,
-    opacity: 0.42
-  });
-  petRingMesh = new THREE.Mesh(ringGeo, ringMat);
-  petRingMesh.rotation.x = -Math.PI / 2;
+  petRingMesh = buildPetAura(pet);
   petRingMesh.position.set(0.6, 0.02, -1.3);
+  if (petGroup) petRingMesh.position.set(petGroup.position.x, 0.02, petGroup.position.z);
   scene.add(petRingMesh);
 }
+
+// ---------- AURAS (Phase 8) ----------
+// Pet ring: plain gold, or the Sigil Shop aura the hero wears. Ascended pets also
+// get one orbiting gem per rank and a thin outer halo in their rank color.
+function flatRing(inner, outer, color, opacity, y = 0) {
+  const m = new THREE.Mesh(new THREE.RingGeometry(inner, outer, 32),
+    new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide, transparent: true, opacity, depthWrite: false }));
+  m.rotation.x = -Math.PI / 2;
+  m.position.y = y;
+  return m;
+}
+function buildPetAura(pet) {
+  const group = new THREE.Group();
+  const aura = window.SpireShop ? SpireShop.auraFor(getActiveChar(), "petAura") : null;
+  const rank = window.Ascension ? Ascension.rankOf(pet) : 0;
+  group.add(flatRing(0.34, 0.48, aura ? aura.color : 0xfacc15, aura ? 0.75 : 0.42));
+  const pulse = [];
+  if (aura) {
+    const glow = flatRing(0.5, 0.78, aura.glow, 0.28, 0.01);
+    group.add(glow); pulse.push(glow);
+  }
+  const gems = [];
+  if (rank) {
+    const r = Ascension.info(pet);
+    group.add(flatRing(0.86, 0.92, r.color, 0.6, 0.015));
+    const gemMat = new THREE.MeshBasicMaterial({ color: r.color });
+    for (let i = 0; i < rank; i++) {
+      const a = (i / rank) * Math.PI * 2;
+      const gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.07, 0), gemMat);
+      gem.position.set(Math.cos(a) * 0.89, 0.25, Math.sin(a) * 0.89);
+      gem.userData.phase = a;
+      group.add(gem); gems.push(gem);
+    }
+  }
+  group.userData = { pulse, gems, spin: aura || rank ? 0.9 : 0 };
+  return group;
+}
+
+// Hero halo from the Sigil Shop: a glowing double ring + a few drifting sparkles.
+function buildHeroAura(char) {
+  const aura = window.SpireShop ? SpireShop.auraFor(char, "heroAura") : null;
+  if (!aura) return null;
+  const group = new THREE.Group();
+  group.add(flatRing(0.62, 0.74, aura.color, 0.7, 0.02));
+  const glow = flatRing(0.76, 1.08, aura.glow, 0.22, 0.01);
+  group.add(glow);
+  const sparkMat = new THREE.MeshBasicMaterial({ color: aura.glow, transparent: true, opacity: 0.85 });
+  const sparks = [];
+  for (let i = 0; i < 5; i++) {
+    const sp = new THREE.Mesh(new THREE.OctahedronGeometry(0.05, 0), sparkMat);
+    const a = (i / 5) * Math.PI * 2;
+    sp.position.set(Math.cos(a) * 0.7, 0.2 + (i % 3) * 0.35, Math.sin(a) * 0.7);
+    sp.userData.phase = a;
+    group.add(sp); sparks.push(sp);
+  }
+  group.userData = { pulse: [glow], gems: sparks, spin: 0.7, rise: true, aura: aura.id };
+  return group;
+}
+function refreshHeroAura() {
+  if (heroAuraMesh) { scene.remove(heroAuraMesh); heroAuraMesh = null; }
+  if (!scene || !playerMesh) return;
+  heroAuraMesh = buildHeroAura(getActiveChar());
+  if (heroAuraMesh) {
+    heroAuraMesh.position.copy(playerMesh.position);
+    scene.add(heroAuraMesh);
+  }
+}
+function animateAura(group, dt, x, z) {
+  if (!group) return;
+  group.position.x = x;
+  group.position.z = z;
+  group.position.y = heightAt(x, z) + 0.03;
+  const d = group.userData || {};
+  if (d.spin) group.rotation.y += dt * d.spin;
+  (d.pulse || []).forEach(m => { m.material.opacity = 0.18 + 0.14 * (1 + Math.sin(worldClock * 2.4)) / 2; });
+  (d.gems || []).forEach(g => {
+    if (d.rise) { g.position.y += dt * 0.35; if (g.position.y > 1.6) g.position.y = 0.15; }
+    else g.position.y = 0.25 + Math.sin(worldClock * 2 + g.userData.phase) * 0.08;
+    g.rotation.y += dt * 2;
+  });
+}
+// Called after buying / wearing an aura or Ascending.
+window.refreshCosmetics = function () {
+  if (!scene) return;
+  if (typeof createPetBillboard === "function") createPetBillboard(getActivePet());
+  refreshHeroAura();
+};
 
 function setupEventListeners() {
   window.addEventListener("keydown", e => {
@@ -2320,11 +2402,8 @@ function updatePlayer(dt) {
     updatePetLimbAnimation(Math.min(1.3, step / (dt * 4)));
     if (step > 0.004) petGroup.rotation.y = Math.atan2(petGroup.position.x - prevX, petGroup.position.z - prevZ);
   }
-  if (petRingMesh && petGroup) {
-    petRingMesh.position.x = petGroup.position.x;
-    petRingMesh.position.z = petGroup.position.z;
-    petRingMesh.position.y = heightAt(petGroup.position.x, petGroup.position.z) + 0.03;
-  }
+  if (petRingMesh && petGroup) animateAura(petRingMesh, dt, petGroup.position.x, petGroup.position.z);
+  if (heroAuraMesh) animateAura(heroAuraMesh, dt, playerMesh.position.x, playerMesh.position.z);
 
   // Camera
   cameraDist += (targetCameraDist - cameraDist) * Math.min(1, dt * 8);

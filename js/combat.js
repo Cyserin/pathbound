@@ -23,8 +23,9 @@ function rank(obj, id) { return (obj.talents && obj.talents[id]) || 0; }
 // All combat numbers for the player's side come from here.
 // Phase 5: pet bonuses come from the SHARED role talents (× this pet's attunement)
 // plus the pet's species trait — see js/petmastery.js.
-function computePlayerCombatStats(char, pet, acc) {
-  const fx = window.PetMastery ? PetMastery.effectsFor(acc || getActiveAccount(), pet) : {};
+// ctx = { spire } (Phase 8: some weekly Spire events only work inside the Spire).
+function computePlayerCombatStats(char, pet, acc, ctx = {}) {
+  const fx = window.PetMastery ? PetMastery.effectsFor(acc || getActiveAccount(), pet, ctx) : {};
   const v = k => fx[k] || 0;
   const bmClass = char.charClass === "Beastmaster" ? 1.15 : 1;
   const bond = 1 + 0.10 * rank(char, "bm_bond");
@@ -94,7 +95,9 @@ window.startWildBattle = function (zoneLabel, forcedTemplate, forcedLevel, opts 
     ? Balance.enemyStats(base, enemyLevel, efx, { boss, elite })
     : { maxHp: Math.round(base.maxHp * (boss ? 2.4 : 0.8) * (1 + ev("hpPct"))), atk: Math.max(3, Math.round(base.atk * (boss ? 0.82 : 0.7) * (1 + ev("atkPct")))) };
   const enemyMaxHp = es.maxHp;
-  const player = computePlayerCombatStats(char, pet, acc);
+  const player = computePlayerCombatStats(char, pet, acc, { spire: Boolean(spire) });
+  // Phase 8 weekly event "Warden's Wrath": Spire Wardens enrage earlier.
+  const enrageAt = spire && spire.warden && window.Spire && Spire.weekly().id === "wrath" ? 0.6 : 0.5;
   const conInfo = window.Balance ? Balance.con(enemyLevel, pet.level, boss ? "boss" : elite ? "elite" : "wild") : null;
 
   activeBattle = {
@@ -122,6 +125,7 @@ window.startWildBattle = function (zoneLabel, forcedTemplate, forcedLevel, opts 
     lastStandUsed: false,
     boss,
     enraged: false,
+    enrageAt,
     player,
     playerMaxHp: player.maxHp,
     playerHp: player.maxHp,
@@ -131,7 +135,7 @@ window.startWildBattle = function (zoneLabel, forcedTemplate, forcedLevel, opts 
     busy: false,
     over: false,
     log: spire
-      ? `🗼 Floor ${spire.floor}: ${spire.warden ? `the Warden ${template.species}` : `the Champion ${template.species}`} (Lvl ${enemyLevel}) blocks the way up!${spire.warden ? " Wardens get ENRAGED at half HP." : ""} Spire foes can't be captured — win to climb!`
+      ? `🗼 ${spire.echo ? `Echo of Floor ${spire.floor}` : `Floor ${spire.floor}`}: ${spire.warden ? `the Warden ${template.species}` : `the Champion ${template.species}`} (Lvl ${enemyLevel}) blocks the way up!${spire.warden ? ` Wardens get ENRAGED at ${Math.round(enrageAt * 100)}% HP.` : ""} Spire foes can't be captured — win to climb!`
       : boss
       ? `👑 The Guardian ${template.species} (Lvl ${enemyLevel}) rises to face you!${opts.rematch && enemyLevel > (opts.baseLevel || enemyLevel) ? " It has grown stronger to match your pet!" : ""} Guardians can't be captured — use Heavy Strike, Heal and Guard wisely!`
       : `${isNewSpecies ? "✨ NEW SPECIES! " : ""}${elite ? "⭐ An ELITE " : "A wild "}Lvl ${enemyLevel} ${template.species} appeared in ${zoneLabel}!${elite ? " Elites hit hard but drop extra loot." : ""} Weaken it below 50% HP to try a capture.`
@@ -205,7 +209,7 @@ function renderBattleModal() {
   modal.querySelector(".battle-player-box").innerHTML = `
     <div id="battle-player-sprite" class="battle-sprite">${safeArtHtml(pet.art, pet.name, pet.species)}</div>
     <div>
-      <h3>${escapeHtml(pet.name)}</h3>
+      <h3>${escapeHtml(pet.name)}${window.Ascension && Ascension.rankOf(pet) ? ` <span class="asc-mark" title="Ascended: ${Ascension.info(pet).name}">${Ascension.stars(pet)}</span>` : ""}</h3>
       <p>Lvl ${pet.level} • ${pet.role} • ⚔️ ${b.player.atk}${shieldLabel}</p>
       <p class="battle-traits">${traitChip(pet.species, pet.role)}${typeof pet.attune === "number" ? `<span class="trait-chip attune-chip" title="How strongly ${escapeHtml(pet.name)} uses your ${pet.role} talents">🔗 ${pet.attune}%</span>` : ""}</p>
       <div class="hp-bar-wrap"><div class="hp-bar player-hp" style="width:${pPct}%"></div></div>
@@ -367,7 +371,7 @@ window.playerBattleAction = function (type, isAi = false) {
 function winBattle(b, acc) {
   b.over = true;
   const reward = Progression.battleVictory(acc, { name: b.enemyName, level: b.enemyLevel, boss: b.boss, elite: b.elite });
-  b.log += b.spire ? ` 🗼 Floor ${b.spire.floor} cleared! +${reward.coins} Pet Coins & +${reward.xp} XP!` : b.boss ? ` 👑 The Guardian is defeated! +${reward.coins} Pet Coins & +${reward.xp} XP!` : ` Victory! +${reward.coins} Pet Coins & +${reward.xp} XP!`;
+  b.log += b.spire ? ` 🗼 ${b.spire.echo ? `Echo of Floor ${b.spire.floor} won` : `Floor ${b.spire.floor} cleared`}! +${reward.coins} Pet Coins & +${reward.xp} XP!` : b.boss ? ` 👑 The Guardian is defeated! +${reward.coins} Pet Coins & +${reward.xp} XP!` : ` Victory! +${reward.coins} Pet Coins & +${reward.xp} XP!`;
   if (reward.note) b.log += ` ${reward.note}`;
   renderBattleModal();
   finishBattleAfterDelay("won");
@@ -424,7 +428,7 @@ function enemyTurn(pet) {
 
     if (b.enemyHp <= 0 && b.playerHp > 0) return winBattle(b, getActiveAccount());
 
-    if (b.boss && !b.enraged && b.enemyHp > 0 && b.enemyHp / b.enemyMaxHp <= 0.5) {
+    if (b.boss && !b.enraged && b.enemyHp > 0 && b.enemyHp / b.enemyMaxHp <= (b.enrageAt || 0.5)) {
       b.enraged = true;
       b.enemyAtk = Math.round(b.enemyAtk * (window.Balance ? Balance.BOSS.enrage : 1.25));
       b.log += ` 😡 ${b.enemyName} is ENRAGED — its attacks get stronger!`;
