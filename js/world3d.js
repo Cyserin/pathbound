@@ -1618,6 +1618,13 @@ function gatherResourceNode(obj) {
     }
     if (typeof window.renderHUD === "function") window.renderHUD();
     if (typeof window.saveState === "function") window.saveState();
+    if (typeof window.rollPathboundLoot === "function") {
+      window.rollPathboundLoot(data.label || "Resource Node", 1);
+    }
+    if (typeof window.grantActivePetXp === "function") {
+      window.grantActivePetXp(12, "Resource Gathering");
+    }
+  }
   }
 }
 
