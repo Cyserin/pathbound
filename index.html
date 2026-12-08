@@ -37,6 +37,7 @@
       <button class="nav-btn" data-modal="modal-chores">📜 Chores</button>
       <button class="nav-btn" data-modal="modal-shop">🏪 Shop</button>
       <button id="btn-gm-panel" class="nav-btn gm-only hidden" data-modal="modal-gm">🛡️ GM Forge</button>
+      <button id="btn-playtest-panel" class="nav-btn gm-only playtest-btn hidden" data-modal="modal-playtest">🧪 Playtest</button>
     </div>
   </header>
 
@@ -63,6 +64,8 @@
     <div id="minimap-wrap" title="World Map (M)">
       <canvas id="minimap" width="150" height="150"></canvas>
     </div>
+    <!-- Phase 10: exploration % + the named place you're standing in -->
+    <div id="explore-pill" class="explore-pill hidden"></div>
     <div id="zone-banner" class="zone-banner"></div>
     <div id="zone-fade" class="zone-fade"></div>
 
@@ -364,6 +367,13 @@
           <button id="btn-gm-bounties" class="btn-small">📋 Finish My Bounties</button>
           <button id="btn-gm-bounties-new" class="btn-small">📋 New Bounties</button>
           <hr />
+          <h3>🧪 Play as a Kid</h3>
+          <p><small>Switches to the hidden 🧪 Playtest profile — a fresh hero that plays exactly like the kids' (creator → tutorial → Fablewood/Starlight), minus chores. Flip <b>GM Powers</b> on there to fix things, off to keep playing fair. The kids never see it.</small></p>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            <button id="btn-gm-playtest" class="btn-action">🧪 Play as a Kid</button>
+            <button id="btn-gm-playtest-reset" class="btn-small">🔄 Restart Playtest</button>
+          </div>
+          <hr />
           <h3>🧪 Testing</h3>
           <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
             <select id="gm-reset-kid-select">
@@ -374,6 +384,17 @@
           </div>
         </div>
       </div>
+    </div>
+  </div>
+
+  <!-- Phase 10: 🧪 PLAYTEST PANEL (Dad playing as a kid) -->
+  <div id="modal-playtest" class="modal hidden">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h2>🧪 Playtest — Playing as a Kid</h2>
+        <button class="close-modal">✕</button>
+      </div>
+      <div id="playtest-body"></div>
     </div>
   </div>
 
@@ -402,5 +423,6 @@
   <script src="js/onboarding.js"></script>
   <script src="js/zones.js"></script>
   <script src="js/journey.js"></script>
+  <script src="js/explore.js"></script>
 </body>
 </html>

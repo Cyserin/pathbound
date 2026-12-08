@@ -673,19 +673,19 @@ window.Journey = (() => {
   // ---------- GM TOOLS ----------
   function gmSkip() {
     const acc = getActiveAccount(), char = getActiveChar();
-    if (!acc || !acc.isGM || !current(acc, char)) return showPathboundToast("🧭 Journey", "Nothing to skip.", "#94a3b8");
+    if (!acc || !hasGMPowers(acc) || !current(acc, char)) return showPathboundToast("🧭 Journey", "Nothing to skip.", "#94a3b8");
     completeStep(acc, char);
   }
   function gmReset() {
     const acc = getActiveAccount(), char = getActiveChar();
-    if (!acc || !acc.isGM || !char) return;
+    if (!acc || !hasGMPowers(acc) || !char) return;
     char.journey = { step: 0, prog: 0, done: false, started: dayKey() };
     showPathboundToast("🧭 Journey restarted", "Back to step 1 (no fast-forward).", "#94a3b8");
     afterChange();
   }
   function gmFinishBounties() {
     const acc = getActiveAccount(), char = getActiveChar();
-    const b = acc && acc.isGM ? ensureBounties(acc, char) : null;
+    const b = hasGMPowers(acc) ? ensureBounties(acc, char) : null;
     if (!b) return;
     b.list.forEach(x => { x.prog = x.n; });
     showPathboundToast("📋 Bounties finished", "Claim them in 📖 Journal.", "#94a3b8");
@@ -693,7 +693,7 @@ window.Journey = (() => {
   }
   function gmNewBounties() {
     const acc = getActiveAccount(), char = getActiveChar();
-    if (!acc || !acc.isGM || !char) return;
+    if (!acc || !hasGMPowers(acc) || !char) return;
     char.bounties = null;
     ensureBounties(acc, char);
     char.bounties.list = makeBounties(Object.assign({}, acc, { id: acc.id + Date.now() }), char).list;

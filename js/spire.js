@@ -123,7 +123,7 @@
   }
   function unlocked(acc, char, zone = zoneFor(char)) {
     if (!zone) return false;
-    return Boolean((acc && acc.isGM) || Zones.guardianBeaten(char, zone.id));
+    return Boolean(hasGMPowers(acc) || Zones.guardianBeaten(char, zone.id));
   }
 
   // An approved chore earns a bonus key (max +3 a day). Works for whichever
@@ -276,12 +276,12 @@
     const rows = [];
     Object.values(appState.accounts || {}).forEach(a => {
       if (!a || !Array.isArray(a.characters)) return;
-      if (a.isGM && !(viewer && viewer.isGM)) return; // Dad's profile stays hidden
+      if ((a.isGM || a.isPlaytest) && !(viewer && (viewer.isGM || viewer.isPlaytest))) return; // Dad's profiles stay hidden
       a.characters.forEach(c => {
         const f = c && c.spire ? Number(c.spire.floor) || 0 : 0;
         const w = c && c.spire && c.spire.week && c.spire.week.id === weekKey() ? Number(c.spire.week.wins) || 0 : 0;
         const score = weeklyBoard ? w : f;
-        if (score > 0) rows.push({ name: c.name, floor: f, wins: w, score, title: titleById(c.spire.title), theme: c.theme, gm: a.isGM });
+        if (score > 0) rows.push({ name: c.name, floor: f, wins: w, score, title: titleById(c.spire.title), theme: c.theme, gm: a.isGM || Boolean(a.isPlaytest) });
       });
     });
     return rows.sort((x, y) => y.score - x.score).slice(0, 6);

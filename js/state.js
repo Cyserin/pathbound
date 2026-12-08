@@ -334,7 +334,7 @@ function defaultAppearance(charClass, body) {
 
 // Outfits a character may wear: their class outfits + anything bought in the Wardrobe.
 function getOwnedLooks(acc, charClass) {
-  if (acc && acc.isGM) return Object.keys(GAME_DATA.looks);
+  if (hasGMPowers(acc)) return Object.keys(GAME_DATA.looks);
   const classLooks = (GAME_DATA.characterClasses[charClass] || {}).looks || [];
   return [...new Set([...classLooks, ...((acc && acc.ownedLooks) || [])])];
 }
@@ -346,6 +346,19 @@ function createCharacter(slotIndex, name, theme, charClass, activePetUid, appear
     activePetUid, equippedSets: {},
     appearance: appearance || defaultAppearance(charClass)
   };
+}
+
+// Phase 10: GM powers. Dad's GM profile always has them; the hidden 🧪 Playtest
+// profile (GM device only) plays exactly like a kid until Dad flips "GM Powers" on.
+function hasGMPowers(acc) {
+  return Boolean(acc && (acc.isGM || (acc.isPlaytest && acc.gmPowers)));
+}
+window.hasGMPowers = hasGMPowers;
+
+// 🧪 Playtest: a kid-style account (creator → tutorial → Path) for Dad, chores skipped.
+function createPlaytestAccount() {
+  return normalizeAccount({ id: "playtest", displayName: "Playtest", isGM: false, isPlaytest: true, gmPowers: false,
+    coins: 100, pets: [], characters: [], onboarding: { stage: "create", step: 0 } });
 }
 
 // New kid: no character yet — they make one in the creator.
@@ -494,6 +507,9 @@ function renderProfileScreen() {
   });
   if (isGMDevice()) {
     cards.push(`<button class="profile-card gm-card" data-profile="parent"><span class="p-icon">⚔️</span><h3>Dad (GM)</h3><small>Citadel of Valor • Sandbox</small></button>`);
+    const pt = appState.accounts.playtest;
+    const ptChar = pt && pt.characters[pt.activeSlotIndex];
+    cards.push(`<button class="profile-card gm-card playtest-card" data-profile="playtest"><span class="p-icon">🧪</span><h3>Playtest</h3><small>${ptChar ? `${escapeHtml(ptChar.name)} • Lvl ${ptChar.level}` : "Play as a kid would"}</small></button>`);
   }
   grid.innerHTML = cards.join("");
   grid.querySelectorAll(".profile-card").forEach(btn => btn.addEventListener("click", () => loginAs(btn.dataset.profile)));
@@ -513,21 +529,25 @@ function renderSyncBadge() {
 }
 
 async function loginAs(userId) {
-  if (userId === "parent" && !isGMDevice()) return;
+  if ((userId === "parent" || userId === "playtest") && !isGMDevice()) return;
   const screen = document.getElementById("profile-screen");
   screen.classList.add("loading");
 
   // Always pull the freshest copy so a laptop/tablet switch picks up progress.
   const remote = await Realm.safe(() => Realm.backend.get(`accounts/${userId}`));
   let acc = remote && remote.id ? normalizeAccount(remote) : appState.accounts[userId];
-  if (!acc) acc = userId === "parent" ? createGMAccount() : createNewPlayerAccount(userId, KID_PROFILES.find(p => p.id === userId).label);
+  if (!acc) acc = userId === "parent" ? createGMAccount() : userId === "playtest" ? createPlaytestAccount() : createNewPlayerAccount(userId, KID_PROFILES.find(p => p.id === userId).label);
+  if (userId === "playtest") acc.isPlaytest = true;
   appState.accounts[userId] = acc;
 
   currentUserId = userId;
-  try { if (userId !== "parent") localStorage.setItem(LAST_PROFILE_KEY, userId); } catch (_) {}
+  try { if (userId !== "parent" && userId !== "playtest") localStorage.setItem(LAST_PROFILE_KEY, userId); } catch (_) {}
   screen.classList.remove("loading");
   screen.classList.add("hidden");
   document.getElementById("btn-gm-panel").classList.toggle("hidden", !acc.isGM);
+  document.getElementById("btn-playtest-panel").classList.toggle("hidden", !acc.isPlaytest);
+  document.body.classList.toggle("playtest", Boolean(acc.isPlaytest));
+  document.querySelectorAll(".modal").forEach(m => m.classList.add("hidden"));
 
   Realm.saveMyAccount(true);
   await Realm.applyInbox();
@@ -585,7 +605,9 @@ function renderHUD() {
   document.getElementById("hud-allowance").textContent = totalUsd.toFixed(2);
   document.getElementById("hud-allowance-box").title =
     `Monthly $${acc.allowanceUsd.toFixed(2)} + Bonus $${acc.bonusAllowanceUsd.toFixed(2)}`;
-  document.getElementById("hud-allowance-box").classList.toggle("hidden", acc.isGM);
+  document.getElementById("hud-allowance-box").classList.toggle("hidden", acc.isGM || Boolean(acc.isPlaytest));
+  const ptBtn = document.getElementById("btn-playtest-panel");
+  if (ptBtn && acc.isPlaytest) ptBtn.textContent = acc.gmPowers ? "🧪 Playtest • 🛡️ ON" : "🧪 Playtest";
   document.getElementById("hud-boost-badge").classList.toggle("hidden", !(Date.now() < acc.lootBoostUntil));
 }
 
@@ -603,6 +625,8 @@ window.pushRealmChat = function (sender, text, isGM = false) {
   appState.devChat.push(msg);
   if (appState.devChat.length > 60) appState.devChat.shift();
   renderChat();
+  const acc = typeof getActiveAccount === "function" ? getActiveAccount() : null;
+  if (acc && acc.isPlaytest) return; // 🧪 Playtest messages stay on Dad's screen
   Realm.pushChat(msg);
 };
 

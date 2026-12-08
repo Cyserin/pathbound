@@ -60,6 +60,11 @@ function baseHeightAt(x, z) {
   let h = edge * edge * 12;
   const inner = smoothstep(11, 21, r);
   h += (Math.sin(x * 0.13 + 1.3) * Math.cos(z * 0.11 - 0.7) + Math.sin(x * 0.051 + z * 0.067) * 0.8) * 0.42 * inner * terrainBump;
+  // Phase 10: big zones get broad rolling hills and dips out past the middle.
+  if (terrainRadius > 50) {
+    const far = smoothstep(20, 34, r) * (1 - smoothstep(terrainRadius - 8, terrainRadius - 2, r));
+    h += (Math.sin(x * 0.041 + 0.6) * Math.cos(z * 0.037 + 1.9) * 1.6 + Math.sin((x - z) * 0.023) * 0.9) * far * terrainBump;
+  }
   return h;
 }
 window.pathboundHeightAt = heightAt;
@@ -407,8 +412,12 @@ function init3DWorld() {
   animate();
 }
 
+let placedSpots = [];        // Phase 10: 📍 places laid out in this zone (see js/explore.js)
+let cullFrame = 0;
 function buildThemeWorld() {
   if (!scene) return;
+  if (window.Explore) Explore.beforeRebuild();
+  placedSpots = [];
   if (terrainGroup) scene.remove(terrainGroup);
   if (particleSystem) { scene.remove(particleSystem.points); particleSystem = null; }
   terrainGroup = new THREE.Group();
@@ -509,6 +518,26 @@ function buildThemeWorld() {
 
   terrainGroup.add(propsGroup);
   scene.add(terrainGroup);
+  if (window.Explore) Explore.onZoneBuilt(zone, placedSpots);
+  cullFrame = 0;
+  cullDistantProps(true);
+}
+
+// Phase 10: big zones have a lot of scenery. Anything past the fog is hidden so
+// tablets only draw (and animate) what you can actually see.
+function cullDistantProps(force) {
+  if (!propsGroup || !playerMesh || !currentZone) return;
+  if (!force && (++cullFrame % 15 !== 0)) return;
+  const fog = (scene && scene.fog && scene.fog.density) || 0.014;
+  const maxD = Math.max(50, Math.min(130, 1.5 / fog));
+  const px = playerMesh.position.x, pz = playerMesh.position.z;
+  const kids = propsGroup.children;
+  for (let i = 0; i < kids.length; i++) {
+    const o = kids[i], d = o.userData;
+    if (!d) continue;
+    if (d.cull) o.visible = Math.hypot(o.position.x - px, o.position.z - pz) < maxD;
+    else if (d.type === "wild" && d.creature && d.creature.alive) o.visible = Math.hypot(o.position.x - px, o.position.z - pz) < maxD;
+  }
 }
 
 // Hand-placed town layout for each Path's hub (the original Path areas).
@@ -641,7 +670,8 @@ function stdMat(hex, opts = {}) {
 
 function createTerrain(zone, visualTheme) {
   const size = (terrainRadius + 26) * 2;
-  const geo = new THREE.PlaneGeometry(size, size, 110, 110);
+  const seg = Math.max(110, Math.min(150, Math.round(size / 1.4)));
+  const geo = new THREE.PlaneGeometry(size, size, seg, seg);
   geo.rotateX(-Math.PI / 2);
   const pos = geo.attributes.position;
   const colors = new Float32Array(pos.count * 3);
@@ -1102,7 +1132,10 @@ function placeZoneFeatures(zone, isHub) {
   });
 
   // Gathering nodes (wild zones; hubs already have theirs).
-  if (!isHub) (zone.nodes || []).forEach(([kind, label], i, list) => {
+  // Phase 10: bigger zones get a few extra nodes so gathering isn't a long walk.
+  const nodeList = (zone.nodes || []).slice();
+  if (!isHub && zone.radius > 55) nodeList.push(...nodeList.slice(0, Math.ceil(nodeList.length / 2)));
+  if (!isHub) nodeList.forEach(([kind, label], i, list) => {
     for (let tries = 0; tries < 50; tries++) {
       const deg = (i / list.length) * 360 + rnd() * 50;
       const p = ang(deg, R * (0.28 + rnd() * 0.45));
@@ -1115,7 +1148,9 @@ function placeZoneFeatures(zone, isHub) {
   });
 
   // Landmarks: ponds, lava pools, craters.
-  (zone.landmarks || []).forEach(lm => {
+  const landmarks = (zone.landmarks || []).slice();
+  if (!isHub && zone.radius > 55 && landmarks.length) landmarks.push(landmarks[0]);
+  landmarks.forEach(lm => {
     for (let tries = 0; tries < 60; tries++) {
       const r = 2.6 + rnd() * 2.2;
       const p = ang(rnd() * 360, (isHub ? 21 : R * 0.3) + rnd() * R * 0.4);
@@ -1127,13 +1162,16 @@ function placeZoneFeatures(zone, isHub) {
     }
   });
 
+  // Phase 10: hidden 📍 places (camps, ruins, shrines, lairs…) out toward the edges.
+  if (window.Explore) placedSpots = Explore.placeSpots(zone, { rnd, free, reserve, ang, nearPortal });
+
   // Wild creature groups.
   if (!isHub) {
-    const groups = 5;
+    const groups = Math.max(5, Math.round(5 * (zone.scatterScale || 1) * 0.8));
     for (let i = 0; i < groups; i++) {
       for (let tries = 0; tries < 50; tries++) {
         const deg = (i / groups) * 360 + rnd() * 60;
-        const p = ang(deg, R * (0.3 + rnd() * 0.45));
+        const p = ang(deg, R * (0.26 + rnd() * 0.56));
         if (!reserved.every(q => Math.hypot(p.x - q.x, p.z - q.z) > q.r + 2.5)) continue;
         spawnWildGroup(p.x, p.z, zone.path, 3, 3.6, zone.levels);
         reserve(p.x, p.z, 3);
@@ -1143,6 +1181,8 @@ function placeZoneFeatures(zone, isHub) {
   } else {
     // a couple of extra groups out in the hub's wider fields
     [70, 250].forEach(deg => { const p = ang(deg + rnd() * 30, 24); spawnWildGroup(p.x, p.z, zone.path, 2, 3.2, zone.levels); reserve(p.x, p.z, 3); });
+    // Phase 10: the hub's new outer fields
+    if (R > 40) [150, 330].forEach(deg => { const p = ang(deg + rnd() * 30, 34); if (free(p.x, p.z, 3)) { spawnWildGroup(p.x, p.z, zone.path, 2, 3.2, zone.levels); reserve(p.x, p.z, 3); } });
   }
 
   scatterProps(zone, rnd, free, reserve, isHub);
@@ -1172,7 +1212,8 @@ const SCATTER_RADIUS = {
 function scatterProps(zone, rnd, free, reserve, isHub) {
   const R = zone.radius;
   const crystals = zone.crystal || [0x67e8f9, 0xa78bfa];
-  (zone.scatter || []).forEach(([type, count]) => {
+  (zone.scatter || []).forEach(([type, baseCount]) => {
+    const count = Math.round(baseCount * (zone.scatterScale || 1));
     let placed = 0;
     for (let tries = 0; tries < count * 10 && placed < count; tries++) {
       const a = rnd() * Math.PI * 2;
@@ -1216,7 +1257,11 @@ function createScatterProp(type, x, z, s, rnd, zone, crystals) {
     case "ruin": createRuin(x, z, rnd); break;
   }
   // a little random turn so repeated props don't look stamped
-  for (let i = before; i < propsGroup.children.length; i++) propsGroup.children[i].rotation.y += rnd() * Math.PI * 2;
+  for (let i = before; i < propsGroup.children.length; i++) {
+    const o = propsGroup.children[i];
+    o.rotation.y += rnd() * Math.PI * 2;
+    if (!o.userData || !o.userData.type) { o.userData = o.userData || {}; o.userData.cull = true; } // scenery only
+  }
 }
 
 // ---------- BIOME PROPS ----------
@@ -2422,6 +2467,8 @@ function updatePlayer(dt) {
     sunLightRef.target.position.set(playerMesh.position.x, groundY, playerMesh.position.z);
   }
   if (++minimapFrame % 5 === 0) updateMinimap();
+  if (minimapFrame % 6 === 0 && window.Explore) Explore.tick(playerMesh.position.x, playerMesh.position.z);
+  cullDistantProps();
 
   if (!blocked) checkInteractions();
   else updateWorldPrompt("");
@@ -2741,7 +2788,7 @@ function checkInteractions() {
   let best = null, bestDist = Infinity;
   for (const obj of interactiveObjects) {
     const data = obj.userData || {};
-    const range = data.type === "npc" ? 2.8 : data.type === "wild" ? 2.4 : data.type === "portal" ? 3.2 : data.type === "guardian" ? 4.2 : data.type === "spire" ? 3.6 : 2.6;
+    const range = data.type === "npc" ? 2.8 : data.type === "wild" ? 2.4 : data.type === "portal" ? 3.2 : data.type === "guardian" ? 4.2 : data.type === "spire" ? 3.6 : (data.type === "camp" || data.type === "shrine") ? 3.4 : 2.6;
     const dist = Math.hypot(playerMesh.position.x - obj.position.x, playerMesh.position.z - obj.position.z);
     if (dist < range && dist < bestDist) {
       if (data.type === "resource" && data.nextAvailableAt && now < data.nextAvailableAt) continue;
@@ -2790,6 +2837,8 @@ function checkInteractions() {
         const lvl = guardianLevelFor(data.zone);
         prompt = `${key} Challenge Guardian ${g.species} (Lvl ${lvl}${conLabel(lvl, "boss")})${lvl > g.level ? " • grows with your pet" : ""}`;
       }
+    } else if ((data.type === "camp" || data.type === "shrine") && window.Explore) {
+      prompt = Explore.promptFor(data);
     } else if (window.Onboarding) prompt = Onboarding.promptFor(best) || "";
     else prompt = `${key} ${data.label || "Interact"}`;
   }
@@ -2844,6 +2893,9 @@ function checkInteractions() {
         const rematch = Boolean(Zones.guardianBeaten(getActiveChar(), data.zone.id));
         window.startWildBattle(`👑 ${data.zone.name} Guardian`, { species: g.species, role: g.role, art: g.art, originTheme: data.zone.path }, lvl, { boss: true, zoneId: data.zone.id, rematch, baseLevel: g.level });
       }
+    } else if ((data.type === "camp" || data.type === "shrine") && window.Explore) {
+      clearMovementInputs();
+      Explore.interact(data);
     } else if (window.Onboarding) Onboarding.interact(best);
   } else if (pressed) {
     keysPressed["f"] = false; keysPressed["e"] = false;
@@ -2993,6 +3045,7 @@ function updateMinimap() {
     else if (d.type === "bounty") markers.push({ kind: "poi", x: o.position.x, z: o.position.z, icon: "📋" });
   });
   wildCreatures.forEach(c => { if (c.alive) markers.push({ kind: "wild", x: c.mesh.position.x, z: c.mesh.position.z }); });
+  if (window.Explore) markers.push(...Explore.minimapMarkers(playerMesh.position.x, playerMesh.position.z));
   Zones.drawMinimap({ zone: currentZone, x: playerMesh.position.x, z: playerMesh.position.z, yaw: playerYaw, markers });
 }
 

@@ -342,6 +342,7 @@ function renderChoreBoard() {
 window.submitChore = function(choreId) {
   const acc = getActiveAccount();
   if (!acc) return;
+  if (acc.isPlaytest) { showPathboundToast("🧪 Playtest", "Chores are switched off in Playtest — they'd land in your approval queue.", "#94a3b8"); return; }
   ensureDailyAndQuestState(acc);
 
   if (acc.completedTodayChoreIds.includes(choreId)) {
@@ -713,3 +714,108 @@ document.getElementById("btn-print-statement").addEventListener("click", () => {
   `;
   window.print();
 });
+
+// =====================================================================
+// 6. PHASE 10 — 🧪 PLAYTEST ("Play as a Kid")
+// Dad's GM Forge switches to a hidden kid-style profile. It plays exactly like the
+// kids' game (no GM bypasses) until he flips GM Powers on to fix something.
+// =====================================================================
+window.Playtest = (function () {
+  function switchTo(userId) {
+    Realm.saveMyAccount(true);
+    clearInterval(Realm._pollTimer);
+    document.querySelectorAll(".modal").forEach(m => m.classList.add("hidden"));
+    if (window.Creator && Creator.close) Creator.close();
+    loginAs(userId);
+  }
+
+  async function restart() {
+    if (!confirm("Erase the 🧪 Playtest hero and start a brand-new run at character creation?")) return;
+    const fresh = createPlaytestAccount();
+    fresh.updatedAt = Date.now() + 60000;
+    fresh.updatedBy = "gm-reset";
+    await Realm.safe(() => Realm.backend.set("accounts/playtest", fresh));
+    appState.accounts.playtest = fresh;
+    showPathboundToast("🧪 Playtest reset", "Starting a fresh run…", "#a78bfa");
+    switchTo("playtest");
+  }
+
+  function setPowers(on) {
+    const acc = getActiveAccount();
+    if (!acc || !acc.isPlaytest) return;
+    acc.gmPowers = Boolean(on);
+    saveState();
+    renderHUD();
+    if (window.refreshZonePortals) window.refreshZonePortals();
+    if (window.refreshSpireGate) window.refreshSpireGate();
+    render();
+    showPathboundToast(on ? "🛡️ GM Powers ON" : "🧪 GM Powers OFF",
+      on ? "Zones, warps, outfits & cosmetics unlocked. Tools below are live." : "Back to playing exactly like the kids.", on ? "#facc15" : "#a78bfa");
+  }
+
+  function tool(fn) {
+    const acc = getActiveAccount();
+    if (!hasGMPowers(acc)) return showPathboundToast("🧪 Playtest", "Turn GM Powers on first.", "#94a3b8");
+    fn(acc);
+    saveState();
+    renderHUD();
+    if (window.refreshPathboundLoops) window.refreshPathboundLoops();
+    render();
+  }
+
+  const TOOLS = {
+    coins: () => tool(acc => { acc.coins += 500; showPathboundToast("🪙 +500 Pet Coins", "Playtest top-up", "#facc15"); }),
+    level: () => tool(acc => { Progression.levelUpChar(acc, getActiveChar()); if (getActivePet()) Progression.levelUpPet(acc, getActivePet()); }),
+    supplies: () => tool(acc => { acc.captureOrbs += 5; acc.petTreats += 5; acc.starShards += 3; showPathboundToast("🎒 Supplies", "🔮 +5 Orbs • 🍖 +5 Treats • ✨ +3 Shards", "#38bdf8"); }),
+    skip: () => tool(() => { if (window.Journey) Journey.gmSkip(); }),
+    bounties: () => tool(() => { if (window.Journey) Journey.gmFinishBounties(); }),
+    keys: () => tool(() => { if (window.Spire) Spire.gmRefillKeys(); }),
+    reveal: () => tool(() => { if (window.Explore) Explore.gmRevealZone(); }),
+    path: () => tool(acc => {
+      // Skip the tutorial straight to the Path Stone (handy for re-testing Paths).
+      if (acc.onboarding.stage === "tutorial") { acc.onboarding.stage = "pathWait"; if (window.Onboarding) Onboarding.refresh(); showPathboundToast("🧪 Tutorial skipped", "Go touch the Path Stone.", "#a78bfa"); }
+      else showPathboundToast("🧪 Playtest", "Only works during the tutorial.", "#94a3b8");
+    })
+  };
+
+  function render() {
+    const body = document.getElementById("playtest-body");
+    const acc = getActiveAccount();
+    if (!body || !acc || !acc.isPlaytest) return;
+    const char = getActiveChar();
+    const on = Boolean(acc.gmPowers);
+    const where = !char ? "Character creation" : acc.onboarding.stage !== "done" ? "Hatchling Meadow tutorial" :
+      `${escapeHtml(char.name)} • Lvl ${char.level} • ${window.Zones ? Zones.current(char).name : ""}`;
+    const btn = (id, label) => `<button class="btn-small" ${on ? "" : "disabled"} onclick="Playtest.tools.${id}()">${label}</button>`;
+    body.innerHTML = `
+      <p class="pt-note">You're playing the hidden 🧪 <b>Playtest</b> profile — same game the kids get, chores skipped. Nothing here shows up for them (chat and leaderboards stay hidden).</p>
+      <div class="pt-where">📍 ${where}</div>
+      <div class="pt-switch ${on ? "on" : ""}" onclick="Playtest.setPowers(${!on})" role="switch" aria-checked="${on}">
+        <div class="pt-knob"></div>
+        <div class="pt-label"><b>🛡️ GM Powers: ${on ? "ON" : "OFF"}</b><br><small>${on
+          ? "Zones & Spire unlocked, warp anywhere, all outfits & cosmetics. Turn off to play fair again."
+          : "Playing exactly like the kids. Turn on to fix or skip something."}</small></div>
+      </div>
+      <h3>🛠️ Fix-it Tools ${on ? "" : "<small>(turn GM Powers on)</small>"}</h3>
+      <div class="pt-tools">
+        ${btn("coins", "🪙 +500 Coins")}${btn("level", "⬆️ +1 Hero & Pet Level")}${btn("supplies", "🎒 Orbs, Treats & Shards")}
+        ${btn("skip", "🧭 Skip Journey Step")}${btn("bounties", "📋 Finish Bounties")}${btn("keys", "🗝️ Refill Spire Keys")}
+        ${btn("reveal", "🗺️ Reveal This Zone's Map")}${btn("path", "🐣 Skip Tutorial → Path Stone")}
+      </div>
+      <hr />
+      <div class="pt-tools">
+        <button class="btn-action" onclick="Playtest.switchTo('parent')">⬅️ Back to Dad (GM)</button>
+        <button class="btn-small" onclick="Playtest.restart()">🔄 Restart Playtest</button>
+      </div>`;
+  }
+
+  document.getElementById("btn-gm-playtest").addEventListener("click", () => switchTo("playtest"));
+  document.getElementById("btn-gm-playtest-reset").addEventListener("click", restart);
+  const prevOpened = window.onModalOpened;
+  window.onModalOpened = function (modalId) {
+    if (prevOpened) prevOpened(modalId);
+    if (modalId === "modal-playtest") render();
+  };
+
+  return { switchTo, restart, setPowers, render, tools: TOOLS };
+})();

@@ -400,7 +400,7 @@
       ? recent.map(d => `<div style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">• ${escapeHtml(d.item)} <span style="color:#94a3b8;">(${escapeHtml(d.source)})</span></div>`).join("")
       : `<div style="color:#94a3b8;">• No drops yet — gather nodes, win battles, or unlock chests!</div>`;
 
-    const allowanceRow = acc.isGM ? "" : `
+    const allowanceRow = (acc.isGM || acc.isPlaytest) ? "" : `
       <div style="font-size:11px;color:#93c5fd;margin-bottom:6px;">
         Monthly: <strong>$${acc.allowanceUsd.toFixed(2)}</strong> • Bonus: <strong>$${acc.bonusAllowanceUsd.toFixed(2)}</strong>
       </div>`;

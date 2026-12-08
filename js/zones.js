@@ -268,6 +268,16 @@
   };
   Object.keys(ZONES).forEach(id => { ZONES[id].id = id; });
 
+  // Phase 10: bigger zones for exploring. Hubs keep their hand-built town in the middle
+  // and gain wide outer fields; wild zones grow ~1.5–1.6× wider. Scenery, creature packs
+  // and the hidden 📍 places (js/explore.js) scale with the new size.
+  const WIDER = { 1: 46, 2: 62, 3: 66, 4: 68, 5: 70 };
+  Object.values(ZONES).forEach(z => {
+    z.baseRadius = z.radius;
+    z.radius = WIDER[z.tier] || z.radius;
+    z.scatterScale = Math.pow(z.radius / z.baseRadius, 2) * 0.8;
+  });
+
   // Tutorial meadow isn't part of a Path, but the terrain builder still needs a size.
   const MEADOW = { id: "meadow", path: "meadow", tier: 0, name: "Hatchling Meadow", icon: "🐣", levels: [1, 2], radius: 30, tutorial: true };
 
@@ -314,7 +324,7 @@
     const zone = ZONES[zoneId];
     if (!zone) return { ok: false, reason: "Unknown zone" };
     if (zone.hub || !zone.unlock) return { ok: true };
-    if (acc && acc.isGM) return { ok: true, gm: true };
+    if (hasGMPowers(acc)) return { ok: true, gm: true };
     const u = zone.unlock;
     if (u.level && char.level >= u.level) return { ok: true };
     if (u.guardian && guardianBeaten(char, u.guardian)) return { ok: true };
@@ -460,7 +470,7 @@
       else if (!info.ok) status = `<span class="mz-chip locked">🔒 ${escapeHtml(info.reason)}</span>`;
       else if (found) status = `<span class="mz-chip found">✨ Waystone attuned</span>`;
       else status = `<span class="mz-chip open">🧭 Unexplored — walk through a portal to find it</span>`;
-      const canWarp = !here && info.ok && (found || acc.isGM);
+      const canWarp = !here && info.ok && (found || hasGMPowers(acc));
       if (canWarp) btn = `<button class="btn-action" onclick="Zones.travel('${zone.id}')">${found ? "✨ Fast Travel" : "🛡️ GM Warp"}</button>`;
       const pet = typeof getActivePet === "function" ? getActivePet() : null;
       let lvlWarn = info.ok && !here && char.level < zone.levels[0] - 1 ? `<div class="mz-line warn">⚠️ Recommended Lvl ${zone.levels[0]}+ — creatures here are tough!</div>` : "";
@@ -475,14 +485,17 @@
             ${status}
             ${guardianLine}
             <div class="mz-line">🧰 Chests today: ${chestsOpen}/${totalChests} opened${totalChests > 1 ? " (one is hidden!)" : ""}</div>
+            ${window.Explore && (found || here) ? (st => `<div class="mz-line">🧭 Explored ${st.pct}%${st.total ? ` • 📍 Places found ${st.found}/${st.total}` : ""}</div>`)(Explore.statsFor(char, zone)) : ""}
             ${lvlWarn}
           </div>
           <div class="mz-act">${btn}</div>
         </div>`;
     }).join("");
     const pathName = GAME_DATA.themes[char.theme].name.split(" (")[0];
-    body.innerHTML = `<p class="map-note">${GAME_DATA.paths[char.theme] ? GAME_DATA.paths[char.theme].icon : "🏰"} <b>${escapeHtml(pathName)}</b> — explore each zone, beat its 👑 Guardian to open the next one, and touch a ✨ Waystone to fast travel later. Chests refill every day!</p>
+    const zoneMap = window.Explore ? Explore.zoneMapHtml(acc, char, current(char)) : "";
+    body.innerHTML = `${zoneMap}<p class="map-note">${GAME_DATA.paths[char.theme] ? GAME_DATA.paths[char.theme].icon : "🏰"} <b>${escapeHtml(pathName)}</b> — explore each zone, beat its 👑 Guardian to open the next one, and touch a ✨ Waystone to fast travel later. Chests refill every day!</p>
       <div class="map-chain">${cards}</div>`;
+    if (zoneMap) Explore.drawZoneMap();
   }
 
   // ---------- MINIMAP ----------
@@ -493,17 +506,31 @@
     if (!miniCtx) miniCtx = canvas.getContext("2d");
     const ctx = miniCtx, W = canvas.width, H = canvas.height, R = W / 2 - 4;
     const zone = state.zone;
-    const scale = R / (zone.radius + 2);
+    // Phase 10: big zones → the minimap follows you (shows ~30 units around the hero).
+    const VIEW = 30;
+    const follow = zone.radius + 2 > VIEW;
+    const viewR = follow ? VIEW : zone.radius + 2;
+    const scale = R / viewR;
+    const cx = follow ? state.x : 0, cz = follow ? state.z : 0;
     ctx.clearRect(0, 0, W, H);
     ctx.save();
     ctx.beginPath(); ctx.arc(W / 2, H / 2, R, 0, Math.PI * 2); ctx.clip();
     const sky = "#" + ((zone.sky || 0x335533) >>> 0).toString(16).padStart(6, "0");
     ctx.fillStyle = "rgba(15,23,42,0.82)"; ctx.fillRect(0, 0, W, H);
-    ctx.globalAlpha = 0.35; ctx.fillStyle = sky; ctx.beginPath(); ctx.arc(W / 2, H / 2, zone.radius * scale, 0, Math.PI * 2); ctx.fill();
+    const P = (x, z) => [W / 2 + (x - cx) * scale, H / 2 + (z - cz) * scale];
+    const [ox, oy] = P(0, 0);
+    ctx.globalAlpha = 0.35; ctx.fillStyle = sky; ctx.beginPath(); ctx.arc(ox, oy, zone.radius * scale, 0, Math.PI * 2); ctx.fill();
     ctx.globalAlpha = 1;
-    const P = (x, z) => [W / 2 + x * scale, H / 2 + z * scale];
+    if (window.Explore) Explore.drawFog(ctx, P, scale, { x: cx, z: cz, r: viewR });
+    if (follow) { ctx.strokeStyle = "rgba(250,204,21,0.45)"; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(ox, oy, zone.radius * scale, 0, Math.PI * 2); ctx.stroke(); }
     state.markers.forEach(m => {
-      const [mx, my] = P(m.x, m.z);
+      let [mx, my] = P(m.x, m.z);
+      // Off-screen portals / Guardian / Waystone stick to the rim as direction hints.
+      const rim = Math.hypot(mx - W / 2, my - H / 2);
+      if (rim > R - 8) {
+        if (!(follow && (m.kind === "portal" || m.kind === "guardian" || m.kind === "waystone" || m.kind === "spire"))) return;
+        mx = W / 2 + (mx - W / 2) * (R - 8) / rim; my = H / 2 + (my - H / 2) * (R - 8) / rim;
+      }
       if (m.kind === "wild") { ctx.fillStyle = "#f87171"; ctx.beginPath(); ctx.arc(mx, my, 2, 0, 7); ctx.fill(); return; }
       if (m.kind === "node") { ctx.fillStyle = m.orb ? "#38bdf8" : "#facc15"; ctx.globalAlpha = m.ready ? 1 : 0.3; ctx.fillRect(mx - 2, my - 2, 4, 4); ctx.globalAlpha = 1; return; }
       ctx.font = "13px sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";

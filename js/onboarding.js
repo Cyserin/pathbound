@@ -20,7 +20,8 @@ window.Onboarding = (() => {
   const ob = () => (acc() ? acc().onboarding : null);
   const stepId = () => { const o = ob(); return o && o.stage === "tutorial" ? (STEPS[o.step] || {}).id : null; };
   const choresDone = () => (acc() ? acc().totalChoresDone : 0);
-  const pathReady = () => choresDone() >= GAME_DATA.choresToUnlockPath;
+  // Phase 10: the 🧪 Playtest profile skips the chore gate (Dad doesn't do chores).
+  const pathReady = () => Boolean(acc() && acc().isPlaytest) || choresDone() >= GAME_DATA.choresToUnlockPath;
 
   function advance(fromId) {
     const o = ob();
@@ -30,7 +31,7 @@ window.Onboarding = (() => {
       o.stage = "pathWait";
       const a = acc();
       a.coins += 50; a.captureOrbs += 2; a.petTreats += 2;
-      showPathboundToast("🎓 Tutorial complete!", "+50 Pet Coins, +2 Capture Orbs, +2 Treats. Now finish 3 chores to unlock your Path!", "#4ade80");
+      showPathboundToast("🎓 Tutorial complete!", a.isPlaytest ? "+50 Pet Coins, +2 Capture Orbs, +2 Treats. 🧪 Playtest: chores skipped — go touch the Path Stone!" : "+50 Pet Coins, +2 Capture Orbs, +2 Treats. Now finish 3 chores to unlock your Path!", "#4ade80");
       window.pushRealmChat("System", `${getActiveChar().name} finished the Hatchling Meadow tutorial!`);
     } else {
       showPathboundToast("✔ Step complete", STEPS[o.step].title, "#4ade80");
@@ -64,7 +65,7 @@ window.Onboarding = (() => {
       tracker.innerHTML = pathReady()
         ? `<div class="qt-label">Your Path awaits</div>
            <div class="qt-title">🔮 Go to the Path Stone!</div>
-           <div class="qt-hint">It's glowing at the north end of the meadow.</div>`
+           <div class="qt-hint">It's glowing at the north end of the meadow.${acc().isPlaytest ? " (🧪 Playtest: chores skipped)" : ""}</div>`
         : `<div class="qt-label">Unlock your Path</div>
            <div class="qt-title">Chores approved: ${done}/${GAME_DATA.choresToUnlockPath}</div>
            <div class="qt-bar"><div style="width:${(done / GAME_DATA.choresToUnlockPath) * 100}%"></div></div>
