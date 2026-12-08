@@ -326,6 +326,7 @@
     showToast(`🍖 Fed ${pet.name}!`, `Bond is now ${pet.bond}/100 (+20% XP at 80+ Bond). Attunement ${pet.attune}%.`, "#fb923c");
     grantPetXp(acc, pet, 20, "Starberry Treat", { noShare: true });
     syncUiAndSave();
+    if (window.Journey) Journey.event("feed");
   }
 
   function evolveActivePet() {

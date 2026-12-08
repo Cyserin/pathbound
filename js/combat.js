@@ -81,6 +81,12 @@ window.startWildBattle = function (zoneLabel, forcedTemplate, forcedLevel, opts 
   if (!acc.seenCreatures.includes(template.species)) acc.seenCreatures.push(template.species);
 
   const enemyLevel = forcedLevel || (window.Balance ? Balance.wildLevel(null, pet.level) : Math.max(1, pet.level + Math.floor(Math.random() * 3) - 1));
+  // Phase 9: what this fight was, for Journey steps, Bounties and the Creature Journal.
+  window.lastBattleInfo = {
+    species: template.species, level: enemyLevel, petLevel: pet.level,
+    elite: !opts.boss && Boolean(opts.elite), boss: Boolean(opts.boss), spire: Boolean(opts.spire),
+    zoneId: typeof currentZone !== "undefined" && currentZone ? currentZone.id : null
+  };
   const base = petStatsForLevel(template.role, enemyLevel);
   // Guardians (zone bosses): much tougher, can't be captured, and get angry at half HP.
   const boss = Boolean(opts.boss);

@@ -370,7 +370,7 @@ const ACCOUNT_DEFAULTS = () => ({
   unlockedSlots: 1, activeSlotIndex: 0,
   captureOrbs: 3, petTreats: 2, starShards: 0,
   choreStreak: 0, lastChoreDay: null, totalChoresDone: 0, dryLootStreak: 0,
-  lootLog: [], seenCreatures: [], customQuests: [],
+  lootLog: [], seenCreatures: [], customQuests: [], caughtSpecies: [],
   dailyChoreDate: null, completedTodayChoreIds: [], approvedHistory: [], payouts: [],
   notifications: [], appliedEvents: [], paidChoreDays: [], ownedLooks: [], pets: [], characters: [],
   onboarding: { stage: "create", step: 0 }
@@ -428,6 +428,9 @@ function normalizeAccount(acc) {
   if (window.PetMastery) PetMastery.ensureAccount(acc);
   // Phase 8: Spire Sigils + cosmetics (owned per account, worn per hero); pet Ascension.
   if (window.SpireShop) SpireShop.ensureAccount(acc);
+  // Phase 9: Creature Journal (caught species + completed pages). Journey/Bounties fill per hero.
+  if (!acc.journalPages || typeof acc.journalPages !== "object") acc.journalPages = {};
+  acc.pets.forEach(p => { if (p.species && p.species !== "Hatchling" && !acc.caughtSpecies.includes(p.species)) acc.caughtSpecies.push(p.species); });
   return acc;
 }
 

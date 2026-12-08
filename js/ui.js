@@ -670,6 +670,11 @@ document.getElementById("btn-gm-spire-skip").addEventListener("click", () => {
 document.getElementById("btn-gm-sigils").addEventListener("click", () => { if (window.SpireShop) SpireShop.gmSigils(50); });
 document.getElementById("btn-gm-ascend-ready").addEventListener("click", () => { if (window.Ascension) Ascension.gmReady(); });
 document.getElementById("btn-gm-spire-week").addEventListener("click", () => { if (window.Spire) Spire.gmShiftWeek(); });
+// Phase 9: Journey / Bounty test tools (act on Dad's own hero).
+document.getElementById("btn-gm-journey-skip").addEventListener("click", () => { if (window.Journey) Journey.gmSkip(); });
+document.getElementById("btn-gm-journey-reset").addEventListener("click", () => { if (window.Journey) Journey.gmReset(); });
+document.getElementById("btn-gm-bounties").addEventListener("click", () => { if (window.Journey) Journey.gmFinishBounties(); });
+document.getElementById("btn-gm-bounties-new").addEventListener("click", () => { if (window.Journey) Journey.gmNewBounties(); });
 
 document.getElementById("btn-gm-rift").addEventListener("click", () => {
   appState.crossoverActive = !appState.crossoverActive;

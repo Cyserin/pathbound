@@ -357,6 +357,7 @@
     showPathboundToast(`🧰 ${chest.label}`, `🪙 +${coins} Pet Coins${extra}${chest.hidden ? " • Secret chest!" : ""}`, "#facc15");
     Progression.rollLoot(acc, chest.label, chest.hidden ? 2 : 1);
     afterReward();
+    if (window.Journey) Journey.event(chest.hidden ? "hidden" : "chest", { zoneId: zone.id });
     return true;
   }
 

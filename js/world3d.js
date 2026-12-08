@@ -622,6 +622,8 @@ function buildHubZone(themeName, zone) {
     spawnWildGroup(-7.5, -2.5, "citadel", 3, 3.5);
     spawnWildGroup(7.5, -7.5, "citadel", 3, 3.5);
   }
+  // Phase 9: every hub town has a guide (Journey quests) and a Bounty Board.
+  if (window.Journey) Journey.buildHub(themeName);
 
 }
 
@@ -2497,6 +2499,8 @@ function spawnWildGroup(cx, cz, themeName, count, radius = 4, levelRange = null)
   if (!levelRange && inZone) levelRange = currentZone.levels;
   for (let i = 0; i < count; i++) {
     let template = { ...pool[Math.floor(Math.random() * pool.length)], originTheme: themeName };
+    // Phase 9: species missing from your Creature Journal turn up a bit more often.
+    if (inZone && window.Journey) template = Journey.biasTemplate(pool, template);
     // Crossover Rift: some creatures wander in from the other kid Path's matching zone.
     if (inZone && appState.crossoverActive && Math.random() < 0.3 && window.Zones) {
       const other = themeName === "fablewood" ? "starlight" : (themeName === "starlight" ? "fablewood" : null);
@@ -2673,6 +2677,9 @@ window.onWildBattleEnded = function (outcome) {
   }
   if (playerHero && outcome !== "fled") playerHero.play(outcome === "lost" ? "hit" : "cheer");
   if (window.Onboarding) Onboarding.onBattle(outcome);
+  // Phase 9: Journey steps, Bounties and the Creature Journal.
+  if (window.Journey) Journey.onBattle(outcome, window.lastBattleInfo);
+  window.lastBattleInfo = null;
 };
 
 window.setBattleCooldown = function (ms = 4000) {
@@ -2720,6 +2727,7 @@ function gatherResourceNode(obj) {
     if (getActivePet()) window.grantActivePetXp(10, "Gathering");
     saveState();
     if (window.Onboarding) Onboarding.onGather(data);
+    if (window.Journey) Journey.event("gather", { zoneId: currentZone ? currentZone.id : null });
   }, 650);
 }
 
@@ -2752,6 +2760,8 @@ function checkInteractions() {
       else {
         const lvl = wildLevelFor(data.creature);
         prompt = `${key} Battle ${data.creature.elite ? "" : "wild "}${data.label} (Lvl ${lvl}${conLabel(lvl, data.creature.elite ? "elite" : "wild")})`;
+        // Phase 9: species missing from the Creature Journal.
+        if (window.Journey && !Journey.isCaught(getActiveAccount(), data.creature.template.species)) prompt += " • ✨ New";
       }
     } else if (data.type === "portal") {
       const t = Zones.ZONES[data.to];
@@ -2767,6 +2777,10 @@ function checkInteractions() {
       }
     } else if (data.type === "chest") {
       prompt = data.ready ? `${key} Open ${data.label}` : `${data.label} (opened — refills tomorrow)`;
+    } else if (data.type === "bounty" && window.Journey) {
+      prompt = Journey.boardPrompt();
+    } else if (data.type === "npc" && data.id === "guide" && window.Journey) {
+      prompt = Journey.npcPrompt(data);
     } else if (data.type === "guardian") {
       const g = data.zone.guardian;
       const pet = getActivePet();
@@ -2805,6 +2819,13 @@ function checkInteractions() {
       if (window.onModalOpened) window.onModalOpened("modal-map");
     } else if (data.type === "chest") {
       openChestObject(best);
+    } else if (data.type === "bounty" && window.Journey) {
+      clearMovementInputs();
+      Journey.open("bounties");
+    } else if (data.type === "npc" && data.id === "guide" && window.Journey) {
+      clearMovementInputs();
+      facePlayerToward(best.position);
+      Journey.talk();
     } else if (data.type === "spire") {
       clearMovementInputs();
       if (window.Spire) {
@@ -2846,6 +2867,35 @@ function createNpc(x, z, appearance, label, id, faceYaw = 0) {
   const tag = createSignBoardSprite(label, "#1e293b", "#facc15", "#fde047");
   if (tag) { tag.position.set(0, 2.45, 0); tag.scale.multiplyScalar(0.7); hero.group.add(tag); }
   return hero;
+}
+
+// Phase 9: wooden Bounty Board with pinned notes (opens Journal → Bounties).
+function createBountyBoard(x, z, faceYaw = 0) {
+  const group = new THREE.Group();
+  const wood = stdMat(0x7c4a24, { roughness: 0.95 });
+  [-0.85, 0.85].forEach(px => {
+    const post = new THREE.Mesh(new THREE.BoxGeometry(0.16, 2.2, 0.16), wood);
+    post.position.set(px, 1.1, 0); post.castShadow = true; group.add(post);
+  });
+  const board = new THREE.Mesh(new THREE.BoxGeometry(1.9, 1.15, 0.1), stdMat(0xa0703c, { roughness: 0.9 }));
+  board.position.set(0, 1.45, 0.02); board.castShadow = true; group.add(board);
+  const roof = new THREE.Mesh(new THREE.BoxGeometry(2.25, 0.1, 0.5), stdMat(0x5b3417, { roughness: 0.95 }));
+  roof.position.set(0, 2.2, 0.06); roof.rotation.x = -0.18; group.add(roof);
+  [[-0.55, 1.6, 0xfef3c7, 0.08], [0.05, 1.55, 0xfde68a, -0.1], [0.58, 1.62, 0xe0f2fe, 0.12], [-0.3, 1.2, 0xfce7f3, -0.05], [0.4, 1.18, 0xfef9c3, 0.06]].forEach(([nx, ny, hex, rot]) => {
+    const note = new THREE.Mesh(new THREE.PlaneGeometry(0.42, 0.34), new THREE.MeshStandardMaterial({ color: hex, roughness: 1, side: THREE.DoubleSide }));
+    note.position.set(nx, ny, 0.08); note.rotation.z = rot; group.add(note);
+    const pin = new THREE.Mesh(new THREE.SphereGeometry(0.03, 6, 6), stdMat(0xef4444));
+    pin.position.set(nx, ny + 0.13, 0.1); group.add(pin);
+  });
+  const tag = createSignBoardSprite("BOUNTY BOARD", "#422006", "#facc15", "#fde047");
+  if (tag) { tag.position.set(0, 2.75, 0); tag.scale.multiplyScalar(0.7); group.add(tag); }
+  group.position.set(x, 0, z);
+  group.rotation.y = faceYaw;
+  group.userData = { type: "bounty", label: "Bounty Board" };
+  propsGroup.add(group);
+  interactiveObjects.push(group);
+  addCollider(x, z, 1.0);
+  return group;
 }
 
 function createHatcheryNest(x, z) {
@@ -2939,7 +2989,8 @@ function updateMinimap() {
     if (d.type === "resource") markers.push({ kind: "node", x: o.position.x, z: o.position.z, orb: d.kind === "orb", ready: !(d.nextAvailableAt && Date.now() < d.nextAvailableAt) });
     else if (d.type === "nest") markers.push({ kind: "poi", x: o.position.x, z: o.position.z, icon: "🥚" });
     else if (d.type === "pathstone") markers.push({ kind: "poi", x: o.position.x, z: o.position.z, icon: "🔮" });
-    else if (d.type === "npc") markers.push({ kind: "poi", x: o.position.x, z: o.position.z, icon: "❗" });
+    else if (d.type === "npc") markers.push({ kind: "poi", x: o.position.x, z: o.position.z, icon: d.id === "guide" && window.Journey && !((Journey.current(getActiveAccount(), getActiveChar()) || {}).kind === "talk") ? "🧭" : "❗" });
+    else if (d.type === "bounty") markers.push({ kind: "poi", x: o.position.x, z: o.position.z, icon: "📋" });
   });
   wildCreatures.forEach(c => { if (c.alive) markers.push({ kind: "wild", x: c.mesh.position.x, z: c.mesh.position.z }); });
   Zones.drawMinimap({ zone: currentZone, x: playerMesh.position.x, z: playerMesh.position.z, yaw: playerYaw, markers });

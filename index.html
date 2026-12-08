@@ -29,6 +29,7 @@
     </div>
 
     <div class="hud-right">
+      <button id="btn-journal" class="nav-btn hidden" title="Journal (J)">📖 Journal</button>
       <button class="nav-btn" data-modal="modal-map">🗺️ Map</button>
       <button class="nav-btn" data-modal="modal-chars">👤 Slots</button>
       <button class="nav-btn" data-modal="modal-talents">🌳 Talents</button>
@@ -186,6 +187,17 @@
         <button class="close-modal">✕</button>
       </div>
       <div id="map-body"></div>
+    </div>
+  </div>
+
+  <!-- MODAL: ADVENTURE JOURNAL (Phase 9) -->
+  <div id="modal-journal" class="modal hidden">
+    <div class="modal-content wide">
+      <div class="modal-header">
+        <h2>📖 Adventure Journal</h2>
+        <button class="close-modal">✕</button>
+      </div>
+      <div id="journal-body"></div>
     </div>
   </div>
 
@@ -347,6 +359,10 @@
           <button id="btn-gm-sigils" class="btn-small">⚜️ +50 Sigils</button>
           <button id="btn-gm-ascend-ready" class="btn-small">✦ Make My Pet Ascension-Ready</button>
           <button id="btn-gm-spire-week" class="btn-small">📅 Preview Next Spire Week</button>
+          <button id="btn-gm-journey-skip" class="btn-small">🧭 Skip My Journey Step</button>
+          <button id="btn-gm-journey-reset" class="btn-small">🧭 Restart My Journey</button>
+          <button id="btn-gm-bounties" class="btn-small">📋 Finish My Bounties</button>
+          <button id="btn-gm-bounties-new" class="btn-small">📋 New Bounties</button>
           <hr />
           <h3>🧪 Testing</h3>
           <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
@@ -385,5 +401,6 @@
   <script src="js/creator.js"></script>
   <script src="js/onboarding.js"></script>
   <script src="js/zones.js"></script>
+  <script src="js/journey.js"></script>
 </body>
 </html>

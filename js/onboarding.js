@@ -44,17 +44,22 @@ window.Onboarding = (() => {
     const tracker = el("quest-tracker");
     const o = ob();
     if (!tracker) return;
-    if (!o || o.stage === "done" || o.stage === "create" || acc().isGM) {
+    if (o && o.stage === "done" && window.Journey && Journey.ensure(acc(), getActiveChar())) {
+      Journey.renderTracker(); // Phase 9: the Journey takes over the tracker after the Path
+      Journey.updateBadge();
+    } else if (!o || o.stage === "done" || o.stage === "create" || acc().isGM) {
       tracker.classList.add("hidden");
+      tracker.classList.remove("journey", "min");
+      if (window.Journey) Journey.updateBadge();
     } else if (o.stage === "tutorial") {
       const s = STEPS[o.step];
-      tracker.classList.remove("hidden");
+      tracker.classList.remove("hidden", "journey", "min");
       tracker.innerHTML = `
         <div class="qt-label">Tutorial ${o.step + 1}/${STEPS.length}</div>
         <div class="qt-title">${s.title}</div>
         <div class="qt-hint">${s.hint}</div>`;
     } else if (o.stage === "pathWait") {
-      tracker.classList.remove("hidden");
+      tracker.classList.remove("hidden", "journey", "min");
       const done = Math.min(choresDone(), GAME_DATA.choresToUnlockPath);
       tracker.innerHTML = pathReady()
         ? `<div class="qt-label">Your Path awaits</div>
@@ -286,6 +291,11 @@ window.Onboarding = (() => {
 
     const themeName = GAME_DATA.themes[pathId].name.split(" (")[0];
     showPathboundToast(`✨ Welcome to ${themeName}!`, `${pet ? pet.name : "Your Hatchling"} became a ${form.species}!`, "#a78bfa");
+    if (window.Journey) {
+      Journey.ensure(a, char);
+      const g = Journey.guideFor(pathId);
+      setTimeout(() => showPathboundToast(`🧭 Your Journey begins!`, `Find ${g.name} in town — the ❗ near the Waystone.`, "#4ade80"), 2200);
+    }
     window.pushRealmChat("Milestone", `${char.name} chose the ${themeName} Path! Their Hatchling became a ${form.species}!`);
     refresh();
   }

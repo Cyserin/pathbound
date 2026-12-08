@@ -20,6 +20,10 @@
   // so without this the endless Mythic zones turned unwinnable past ~Lvl 45
   // (sim: on-level wilds 74% at Lvl 50, 40% at Lvl 60). Ascension adds the rest.
   const GROW = { softCap: 30, after: 0 };
+  // Phase 9: first-steps cushion. Brand-new pets (1★, no talents yet) lost ~1 in 5
+  // fights against a wild one level up. Plain wilds at Lvl 1–4 are a bit softer
+  // (HP & ATK ×0.8 at Lvl 1 → ×0.95 at Lvl 4, normal from Lvl 5). Never elites/Guardians.
+  const EARLY = { 1: 0.8, 2: 0.85, 3: 0.9, 4: 0.95 };
   // Phase 7: Mythic Spire — an endless ladder in each Path's Mythic (tier-5) zone.
   // Floor N is Lvl BASE_LEVEL + N. Every WARDEN_EVERY-th floor is a Warden (an old
   // Guardian with Guardian stats); other floors are Champions (Elite stats).
@@ -68,6 +72,7 @@
     if (opts.boss) { hpMult = BOSS.hp * (1 + BOSS.grow * L); atkMult = BOSS.atk * (1 + BOSS.grow * L); }
     else { hpMult = WILD.hp * (1 + WILD.hpGrow * L); atkMult = WILD.atk * (1 + WILD.atkGrow * L); }
     if (opts.elite) { hpMult *= ELITE.hp; atkMult *= ELITE.atk; }
+    else if (!opts.boss && EARLY[level]) { hpMult *= EARLY[level]; atkMult *= EARLY[level]; }
     return {
       maxHp: Math.round(base.maxHp * hpMult * (1 + v("hpPct"))),
       atk: Math.max(3, Math.round(base.atk * atkMult * (1 + v("atkPct"))))
@@ -99,7 +104,7 @@
   }
 
   window.Balance = {
-    WILD, BOSS, ELITE, GUARDIAN_REMATCH_MAX, SPIRE, GROW,
+    WILD, BOSS, ELITE, GUARDIAN_REMATCH_MAX, SPIRE, GROW, EARLY,
     wildLevel, eliteLevel, guardianLevel, spireIsWarden, spireLevel, enemyStats, rewardMult, coinMult, con, conHtml
   };
 })();
