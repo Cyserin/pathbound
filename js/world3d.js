@@ -1624,8 +1624,7 @@ function gatherResourceNode(obj) {
     if (typeof window.grantActivePetXp === "function") {
       window.grantActivePetXp(12, "Resource Gathering");
     }
-  }
-  }
+   }
 }
 
 function updateAnimatedProps() {
