@@ -1,7 +1,7 @@
-// Pathbound 3D World Engine (Three.js + Articulated Limbs + Smooth Pet Follow + Obstacle Collision + World Signposts)
+// Pathbound 3D World Engine (Three.js + 3D Companion Mesh + Articulated Limbs + Collision + Signposts + Rich Biomes)
 
 let scene, camera, renderer;
-let playerMesh, petSpriteMesh, petRingMesh;
+let playerMesh, petGroup, petRingMesh;
 let playerLimbs = null;
 let terrainGroup, propsGroup, interactiveObjects = [], animatedProps = [], obstacleColliders = [];
 let keysPressed = {};
@@ -74,8 +74,8 @@ function updateWorldPrompt(text) {
       "transform:translateX(-50%)",
       "padding:6px 14px",
       "border-radius:999px",
-      "background:rgba(15,23,42,0.85)",
-      "border:1px solid rgba(250,204,21,0.55)",
+      "background:rgba(15,23,42,0.88)",
+      "border:1px solid rgba(250,204,21,0.65)",
       "color:#f8fafc",
       "font-size:13px",
       "font-weight:600",
@@ -83,7 +83,7 @@ function updateWorldPrompt(text) {
       "pointer-events:none",
       "z-index:18",
       "white-space:nowrap",
-      "box-shadow:0 4px 14px rgba(0,0,0,0.35)"
+      "box-shadow:0 4px 14px rgba(0,0,0,0.4)"
     ].join(";");
     container.appendChild(promptEl);
   }
@@ -275,17 +275,17 @@ function init3DWorld() {
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
-  const hemiLight = new THREE.HemisphereLight(0xffffff, 0x334155, 0.8);
+  const hemiLight = new THREE.HemisphereLight(0xffffff, 0x334155, 0.85);
   scene.add(hemiLight);
 
-  const dirLight = new THREE.DirectionalLight(0xfffbeb, 1.0);
+  const dirLight = new THREE.DirectionalLight(0xfffbeb, 1.05);
   dirLight.position.set(14, 24, 12);
   dirLight.castShadow = true;
   dirLight.shadow.mapSize.width = 1024;
   dirLight.shadow.mapSize.height = 1024;
   scene.add(dirLight);
 
-  const rimLight = new THREE.DirectionalLight(0x93c5fd, 0.4);
+  const rimLight = new THREE.DirectionalLight(0x93c5fd, 0.42);
   rimLight.position.set(-12, 10, -14);
   scene.add(rimLight);
 
@@ -360,35 +360,58 @@ function buildThemeWorld() {
     createTree(11, 0, 6);
     createTree(-13, 0, -9);
     createTree(13, 0, -9);
+    createTree(-14, 0, 1);
+    createTree(14, 0, -1);
+
     createBush(-3.5, 0, -4.5);
     createBush(7.5, 0, -3.5);
     createBush(-7.5, 0, 8.5);
     createBush(9.5, 0, 8.5);
+    createBush(-5.2, 0, 6.2);
+    createBush(6.2, 0, -5.2);
+
+    createMushroomCluster(-4.8, 0, 2.2, 0xef4444);
+    createMushroomCluster(5.8, 0, 1.5, 0x38bdf8);
+    createMushroomCluster(-8.5, 0, 5.5, 0xf59e0b);
+
     createRock(-2.5, 0, 5.5);
     createRock(8.5, 0, -1.5);
     createRock(-9, 0, -2);
+
     createWorldSignpost(2.2, 0, 2.2, "BEAST TRIAL", 0xef4444, "#450a0a", "#f87171");
+    createWorldSignpost(-6.2, 0, -2.5, "GROVE FOES", 0xef4444, "#450a0a", "#f87171");
     createWorldSignpost(-5.8, 0, 2.5, "GOLD VEIN", 0xeab308, "#422006", "#facc15");
     createWorldSignpost(7.8, 0, 2.0, "ORB SHRINE", 0x38bdf8, "#082f49", "#38bdf8");
+
     createResourceNode(-7.5, 0, 2.5, "gold", "Sunlit Gold Vein");
     createResourceNode(9.5, 0, 2.0, "orb", "Ancient Capture Shrine");
     createResourceNode(-4.5, 0, 9.5, "gold", "Meadow Coin Cache");
+
     createTallGrass(4, 0, 4, "Tall Meadow Grass (Wild Battle Zone)", "fablewood");
     createTallGrass(-8, 0, -4, "Deep Grove Grass (Wild Battle Zone)", "fablewood");
   } else if (themeName === "starlight") {
     createSciFiConsole(-5, 0, -5);
+    createSciFiConsole(5.5, 0, 5.5);
     createSciFiPylon(6.5, 0, -6);
     createSciFiPylon(-7.5, 0, 3);
     createSciFiPylon(8.5, 0, 7.5);
     createSciFiPylon(-9.5, 0, -8.5);
+    createSciFiPylon(10.5, 0, -2.5);
+    createSciFiPylon(-10.5, 0, 8.5);
+
     createRock(-3, 0, 6);
     createRock(2, 0, -8);
+    createRock(9.5, 0, 2.5);
+
     createWorldSignpost(2.2, 0, 2.2, "NEBULA FOES", 0xef4444, "#450a0a", "#f87171");
+    createWorldSignpost(-6.2, 0, 7.0, "RIFT FOES", 0xef4444, "#450a0a", "#f87171");
     createWorldSignpost(-5.3, 0, -2.5, "ALLOY NODE", 0xeab308, "#422006", "#facc15");
     createWorldSignpost(6.8, 0, -1.5, "STASIS ORB", 0x38bdf8, "#082f49", "#38bdf8");
+
     createResourceNode(-7.0, 0, -2.5, "gold", "Starlight Alloy Node");
     createResourceNode(8.5, 0, -1.5, "orb", "Stasis Beacon");
     createResourceNode(-3.5, 0, 9.5, "gold", "Nebula Core Cache");
+
     createTallGrass(4, 0, 4, "Plasma Nebula Cloud (Wild Encounter)", "starlight");
     createTallGrass(-8, 0, 7, "Astral Rift Patch (Wild Encounter)", "starlight");
   } else {
@@ -438,6 +461,36 @@ function buildThemeWorld() {
 
   terrainGroup.add(propsGroup);
   scene.add(terrainGroup);
+}
+
+function createMushroomCluster(x, y, z, capHex = 0xef4444) {
+  const group = new THREE.Group();
+  const offsets = [
+    [0, 0, 1.0],
+    [0.35, 0.2, 0.72],
+    [-0.3, -0.15, 0.62]
+  ];
+  offsets.forEach(([ox, oz, scale]) => {
+    const stem = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.08 * scale, 0.11 * scale, 0.42 * scale, 8),
+      new THREE.MeshStandardMaterial({ color: 0xfef3c7, roughness: 0.85 })
+    );
+    stem.position.set(ox, 0.21 * scale, oz);
+    stem.castShadow = true;
+    group.add(stem);
+
+    const cap = new THREE.Mesh(
+      new THREE.SphereGeometry(0.24 * scale, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.55),
+      new THREE.MeshStandardMaterial({ color: capHex, roughness: 0.6 })
+    );
+    cap.position.set(ox, 0.36 * scale, oz);
+    cap.castShadow = true;
+    group.add(cap);
+  });
+
+  group.position.set(x, y, z);
+  propsGroup.add(group);
+  addCollider(x, z, 0.45);
 }
 
 function attachArticulatedLimbs(group, limbHex, trimHex) {
@@ -963,10 +1016,87 @@ function createTallGrass(x, y, z, label, themeName = "fablewood") {
   animatedProps.push({ type: "sway", blades, phase: x + z });
 }
 
+function getPetPalette(pet) {
+  const key = `${String((pet && pet.name) || "")} ${String((pet && pet.role) || "")}`.toLowerCase();
+  if (key.includes("star") || key.includes("nebula") || key.includes("void") || key.includes("astral") || key.includes("bot")) {
+    return { body: 0x1e3a8a, accent: 0x38bdf8, ear: 0xa855f7 };
+  }
+  if (key.includes("ember") || key.includes("flame") || key.includes("drake") || key.includes("pyro")) {
+    return { body: 0x9a3412, accent: 0xfacc15, ear: 0xef4444 };
+  }
+  if (key.includes("guard") || key.includes("shield") || key.includes("iron") || key.includes("stone")) {
+    return { body: 0x475569, accent: 0xeab308, ear: 0x94a3b8 };
+  }
+  return { body: 0xd97706, accent: 0xfef08a, ear: 0x92400e };
+}
+
+function createSculptedPetMesh(pet) {
+  const group = new THREE.Group();
+  const pal = getPetPalette(pet);
+
+  const torso = new THREE.Mesh(
+    new THREE.SphereGeometry(0.42, 16, 14),
+    new THREE.MeshStandardMaterial({ color: pal.body, roughness: 0.55 })
+  );
+  torso.scale.set(1.05, 0.88, 1.25);
+  torso.position.set(0, 0.42, 0);
+  torso.castShadow = true;
+  group.add(torso);
+
+  const head = new THREE.Mesh(
+    new THREE.SphereGeometry(0.34, 16, 14),
+    new THREE.MeshStandardMaterial({ color: pal.body, roughness: 0.5 })
+  );
+  head.position.set(0, 0.78, 0.26);
+  head.castShadow = true;
+  group.add(head);
+
+  const snout = new THREE.Mesh(
+    new THREE.BoxGeometry(0.24, 0.16, 0.22),
+    new THREE.MeshStandardMaterial({ color: pal.accent, roughness: 0.6 })
+  );
+  snout.position.set(0, 0.73, 0.56);
+  group.add(snout);
+
+  const earGeo = new THREE.ConeGeometry(0.12, 0.28, 6);
+  const earMat = new THREE.MeshStandardMaterial({ color: pal.ear, roughness: 0.7 });
+
+  const leftEar = new THREE.Mesh(earGeo, earMat);
+  leftEar.position.set(-0.2, 1.12, 0.24);
+  leftEar.rotation.z = 0.22;
+  leftEar.castShadow = true;
+  group.add(leftEar);
+
+  const rightEar = new THREE.Mesh(earGeo, earMat);
+  rightEar.position.set(0.2, 1.12, 0.24);
+  rightEar.rotation.z = -0.22;
+  rightEar.castShadow = true;
+  group.add(rightEar);
+
+  const tail = new THREE.Mesh(
+    new THREE.ConeGeometry(0.16, 0.52, 8),
+    new THREE.MeshStandardMaterial({ color: pal.accent, roughness: 0.6 })
+  );
+  tail.position.set(0, 0.56, -0.58);
+  tail.rotation.x = -0.75;
+  tail.castShadow = true;
+  group.add(tail);
+
+  const halo = new THREE.Mesh(
+    new THREE.TorusGeometry(0.22, 0.035, 8, 20),
+    new THREE.MeshStandardMaterial({ color: pal.accent, emissive: pal.accent, emissiveIntensity: 0.6 })
+  );
+  halo.rotation.x = Math.PI / 2;
+  halo.position.set(0, 1.24, 0.24);
+  group.add(halo);
+
+  return group;
+}
+
 function createPetBillboard(pet) {
-  if (petSpriteMesh) {
-    scene.remove(petSpriteMesh);
-    petSpriteMesh = null;
+  if (petGroup) {
+    scene.remove(petGroup);
+    petGroup = null;
   }
   if (petRingMesh) {
     scene.remove(petRingMesh);
@@ -980,31 +1110,23 @@ function createPetBillboard(pet) {
     const loader = new THREE.TextureLoader();
     loader.load(artValue, tex => {
       if (!scene) return;
+      const holder = new THREE.Group();
       const spriteMat = new THREE.SpriteMaterial({ map: tex, transparent: true });
-      petSpriteMesh = new THREE.Sprite(spriteMat);
-      petSpriteMesh.scale.set(1.6, 1.6, 1);
-      petSpriteMesh.position.set(0.6, 0.85, -1.3);
-      scene.add(petSpriteMesh);
+      const sprite = new THREE.Sprite(spriteMat);
+      sprite.scale.set(1.55, 1.55, 1);
+      sprite.position.set(0, 0.78, 0);
+      holder.add(sprite);
+      holder.position.set(0.6, 0, -1.3);
+      petGroup = holder;
+      scene.add(petGroup);
     });
   } else {
-    const canvas = document.createElement("canvas");
-    canvas.width = 128;
-    canvas.height = 128;
-    const ctx = canvas.getContext("2d");
-    ctx.font = "80px sans-serif";
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillText(artValue, 64, 64);
-
-    const texture = new THREE.CanvasTexture(canvas);
-    const spriteMat = new THREE.SpriteMaterial({ map: texture });
-    petSpriteMesh = new THREE.Sprite(spriteMat);
-    petSpriteMesh.scale.set(1.55, 1.55, 1);
-    petSpriteMesh.position.set(0.6, 0.85, -1.3);
-    scene.add(petSpriteMesh);
+    petGroup = createSculptedPetMesh(pet);
+    petGroup.position.set(0.6, 0, -1.3);
+    scene.add(petGroup);
   }
 
-  const ringGeo = new THREE.RingGeometry(0.32, 0.48, 24);
+  const ringGeo = new THREE.RingGeometry(0.36, 0.54, 24);
   const ringMat = new THREE.MeshBasicMaterial({
     color: 0xfacc15,
     side: THREE.DoubleSide,
@@ -1289,12 +1411,17 @@ function updatePlayer() {
 
   const desiredPetX = playerMesh.position.x - fwdX * 1.45 + leftX * 0.55;
   const desiredPetZ = playerMesh.position.z - fwdZ * 1.45 + leftZ * 0.55;
-  const petHoverY = 0.78 + Math.sin(worldClock * 1.6) * 0.045;
+  const petHoverY = Math.sin(worldClock * 1.8) * 0.035;
 
-  if (petSpriteMesh) {
-    petSpriteMesh.position.x += (desiredPetX - petSpriteMesh.position.x) * 0.09;
-    petSpriteMesh.position.z += (desiredPetZ - petSpriteMesh.position.z) * 0.09;
-    petSpriteMesh.position.y += (petHoverY - petSpriteMesh.position.y) * 0.14;
+  if (petGroup) {
+    petGroup.position.x += (desiredPetX - petGroup.position.x) * 0.09;
+    petGroup.position.z += (desiredPetZ - petGroup.position.z) * 0.09;
+    petGroup.position.y += (petHoverY - petGroup.position.y) * 0.14;
+    const lookDx = playerMesh.position.x - petGroup.position.x;
+    const lookDz = playerMesh.position.z - petGroup.position.z;
+    if (lookDx * lookDx + lookDz * lookDz > 0.01) {
+      petGroup.rotation.y = Math.atan2(lookDx, lookDz);
+    }
   }
 
   if (petRingMesh) {
