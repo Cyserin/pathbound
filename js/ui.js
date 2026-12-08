@@ -326,6 +326,7 @@ window.approveChore = function(reqId) {
   if (idx === -1) return;
   const [req] = appState.pendingApprovals.splice(idx, 1);
   const targetAcc = appState.accounts[req.accountId];
+  if (!targetAcc) return;
   const targetChar = targetAcc.characters[targetAcc.activeSlotIndex];
   const targetPet = targetAcc.pets.find(p => p.uid === targetChar.activePetUid) || targetAcc.pets[0];
 
@@ -333,13 +334,23 @@ window.approveChore = function(reqId) {
   targetAcc.coins += req.coins;
   targetAcc.lootBoostUntil = Date.now() + 2 * 60 * 60 * 1000;
   targetChar.xp += req.xp;
-  targetPet.xp += req.xp;
+  if (targetPet) targetPet.xp += req.xp;
 
   targetAcc.approvedHistory.push({
     date: new Date().toLocaleDateString(),
     title: req.title,
     usd: req.usd
   });
+
+  if (typeof window.onPathboundChoreCompleted === "function" && appState && typeof appState.activeAccountId === "string") {
+    const prevActiveId = appState.activeAccountId;
+    appState.activeAccountId = req.accountId;
+    try {
+      window.onPathboundChoreCompleted(req.title, req.coins || 30, req.usd || 1.0);
+    } finally {
+      appState.activeAccountId = prevActiveId;
+    }
+  }
 
   saveState();
   renderGMPanel();
