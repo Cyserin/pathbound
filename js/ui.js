@@ -578,12 +578,13 @@ async function renderGMLogins() {
     const char = acc && acc.characters[acc.activeSlotIndex];
     return `<div class="gm-login-row" data-kid="${p.id}">
       <div class="gm-login-head">${p.icon} <b>${p.label}</b>${char ? ` <small>(${escapeHtml(char.name)} • Lvl ${char.level})</small>` : ""}
-        — ${user ? `username <b class="gm-login-user">${escapeHtml(user)}</b>` : `<span class="gm-login-none">no login yet — they can't sign in</span>`}</div>
+        — ${user ? `username <b class="gm-login-user">${escapeHtml(user)}</b>` : `<span class="gm-login-none">no login yet — they can make one with ✨ Create Account, or set it here</span>`}</div>
       <div class="gm-login-form">
         <input type="text" class="gm-login-name" maxlength="16" placeholder="Username" value="${escapeHtml(user || "")}" autocapitalize="none" autocomplete="off" />
         <input type="text" class="gm-login-pass" maxlength="40" placeholder="${user ? "New password" : "Password"}" autocomplete="off" />
         <button class="btn-small gm-login-save">💾 ${user ? "Update" : "Set"} Login</button>
-        ${user ? `<button class="btn-small gm-login-kick" title="Every device they're signed in on has to sign in again">🚪 Sign Out All Devices</button>` : ""}
+        ${user ? `<button class="btn-small gm-login-kick" title="Every device they're signed in on has to sign in again">🚪 Sign Out All Devices</button>
+        <button class="btn-small gm-login-remove" title="Frees this account so they can make a new login on the sign-in screen (progress is kept)">🗑️ Remove Login</button>` : ""}
       </div>
       <small class="gm-login-msg"></small>
     </div>`;
@@ -604,6 +605,13 @@ async function renderGMLogins() {
       if (!confirm("Sign them out on every device? They'll need their username + password to get back in.")) return;
       const res = await Auth.gmSignOutEverywhere(id);
       msg.textContent = res.ok ? "✅ Signed out everywhere (takes effect next time the game opens)." : `⚠️ ${res.msg}`;
+    });
+    const remove = row.querySelector(".gm-login-remove");
+    if (remove) remove.addEventListener("click", async () => {
+      if (!confirm("Remove this login? Their progress stays. They (or you) can then make a new username + password — on the sign-in screen with ✨ Create Account, or here.")) return;
+      await Auth.gmRemoveLogin(id);
+      showPathboundToast("🗑️ Login removed", "That account can make a new login now.", "#facc15");
+      renderGMLogins();
     });
   });
 }
@@ -770,7 +778,7 @@ window.Playtest = (function () {
     Realm.saveMyAccount(true);
     clearInterval(Realm._pollTimer);
     document.querySelectorAll(".modal").forEach(m => m.classList.add("hidden"));
-    if (window.Creator && Creator.close) Creator.close();
+    if (typeof Creator !== "undefined" && Creator.close) Creator.close();
     loginAs(userId);
   }
 

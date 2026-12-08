@@ -519,8 +519,7 @@ function renderProfileScreen() {
     gm.innerHTML = "";
     gm.classList.add("hidden");
   }
-  const err = document.getElementById("login-error");
-  if (err) err.classList.add("hidden");
+  showLoginMode("signin");
   renderSyncBadge();
 }
 
@@ -556,6 +555,82 @@ document.getElementById("login-form").addEventListener("submit", async e => {
 document.getElementById("login-show").addEventListener("click", () => {
   const p = document.getElementById("login-pass");
   p.type = p.type === "password" ? "text" : "password";
+});
+
+// ---------- ✨ CREATE ACCOUNT (Phase 12b) ----------
+// A kid picks their own username + password. It attaches to a kid account that has no
+// login yet: if both are open they pick "Which adventurer are you?", if one is open it's
+// used automatically, if none are open the form says to ask Dad.
+let createSlots = [];
+let createPick = null;
+
+function showLoginMode(mode) {
+  document.getElementById("login-form").classList.toggle("hidden", mode !== "signin");
+  document.getElementById("create-form").classList.toggle("hidden", mode !== "create");
+  document.querySelector("#profile-screen .subtitle").classList.toggle("hidden", mode !== "signin");
+  ["login-error", "create-error"].forEach(id => document.getElementById(id).classList.add("hidden"));
+  if (mode === "create") openCreateForm();
+}
+
+function showCreateError(msg) {
+  const err = document.getElementById("create-error");
+  err.textContent = msg;
+  err.classList.remove("hidden");
+}
+
+async function openCreateForm() {
+  const who = document.getElementById("create-who");
+  const submit = document.getElementById("create-submit");
+  ["create-user", "create-pass", "create-pass2"].forEach(id => { document.getElementById(id).value = ""; });
+  who.classList.add("hidden");
+  submit.disabled = true;
+  createPick = null;
+  createSlots = await Auth.openSlots(KID_PROFILES.map(p => p.id));
+  if (!createSlots.length) {
+    showCreateError("Every adventurer already has an account. Forgot yours? Ask Dad to reset it.");
+    return;
+  }
+  submit.disabled = false;
+  if (createSlots.length === 1) { createPick = createSlots[0]; return; }
+  who.innerHTML = `<label>Which adventurer are you?</label><div class="create-who-row">${
+    KID_PROFILES.filter(p => createSlots.includes(p.id)).map(p =>
+      `<button type="button" class="create-who-card" data-kid="${p.id}"><span>${p.icon}</span>${escapeHtml(p.label)}</button>`).join("")}</div>`;
+  who.classList.remove("hidden");
+  who.querySelectorAll(".create-who-card").forEach(btn => btn.addEventListener("click", () => {
+    createPick = btn.dataset.kid;
+    who.querySelectorAll(".create-who-card").forEach(b => b.classList.toggle("selected", b === btn));
+  }));
+}
+
+document.getElementById("login-to-create").addEventListener("click", () => showLoginMode("create"));
+document.getElementById("create-to-login").addEventListener("click", () => showLoginMode("signin"));
+document.getElementById("create-show").addEventListener("click", () => {
+  ["create-pass", "create-pass2"].forEach(id => {
+    const p = document.getElementById(id);
+    p.type = p.type === "password" ? "text" : "password";
+  });
+});
+
+document.getElementById("create-form").addEventListener("submit", async e => {
+  e.preventDefault();
+  const user = document.getElementById("create-user").value;
+  const p1 = document.getElementById("create-pass").value;
+  const p2 = document.getElementById("create-pass2").value;
+  if (!createPick) return showCreateError("Tap which adventurer you are first.");
+  if (!Auth.validUser(Auth.cleanUser(user))) return showCreateError("Username: 3–16 letters, numbers or _ (no spaces).");
+  if (p1.length < 4) return showCreateError("Password needs at least 4 letters or numbers.");
+  if (p1 !== p2) return showCreateError("The two passwords don't match — try again.");
+  const btn = document.getElementById("create-submit");
+  btn.disabled = true;
+  btn.textContent = "Creating…";
+  const res = await Auth.createAccount(createPick, user, p1, document.getElementById("create-remember").checked);
+  btn.disabled = false;
+  btn.textContent = "🐾 Start My Adventure";
+  if (!res.ok) return showCreateError(res.msg);
+  ["create-pass", "create-pass2"].forEach(id => { document.getElementById(id).value = ""; });
+  showPathboundToast("✨ Account created!", `Welcome, ${res.user}! Remember your username and password.`, "#4ade80");
+  showLoginMode("signin");
+  loginAs(res.id);
 });
 
 function renderSyncBadge() {
@@ -629,7 +704,7 @@ function signOut() {
   Realm.saveMyAccount(true);
   clearInterval(Realm._pollTimer);
   document.querySelectorAll(".modal").forEach(m => m.classList.add("hidden"));
-  if (window.Creator && Creator.close) Creator.close();
+  if (typeof Creator !== "undefined" && Creator.close) Creator.close();
   currentUserId = null;
   if (window.Auth) Auth.signOut();
   document.body.classList.add("no-hud");

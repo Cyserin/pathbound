@@ -140,6 +140,30 @@
 
     signOut() { clearSession(); Auth.current = null; },
 
+    // Phase 12b: kid accounts that don't have a login yet (["daughter", "son"] → those still open).
+    async openSlots(ids) {
+      const taken = await Auth.usernamesById();
+      return ids.filter(id => !taken[id]);
+    },
+
+    // A kid makes their own login on the sign-in screen. Only works for an account with no login yet.
+    async createAccount(id, userRaw, password, remember) {
+      const user = cleanUser(userRaw);
+      if (!validUser(user)) return { ok: false, msg: "Username: 3–16 letters, numbers or _ (no spaces)." };
+      if (String(password || "").length < 4) return { ok: false, msg: "Password needs at least 4 letters or numbers." };
+      let all;
+      try { all = (await Realm.backend.get("logins")) || {}; } catch (_) { return { ok: false, msg: "Can't reach the realm right now — check the Wi-Fi and try again." }; }
+      if (Object.values(all).some(r => r && r.id === id)) return { ok: false, msg: "That adventurer already has an account. Sign in instead!" };
+      if (all[user]) return { ok: false, msg: `"${user}" is taken — try another name.` };
+      const salt = randomSalt();
+      const rec = { id, salt, hash: hashPassword(user, password, salt), ver: 1, setAt: Date.now(), madeBy: "player" };
+      try { await Realm.backend.set(`logins/${user}`, rec); } catch (_) { return { ok: false, msg: "Can't reach the realm right now — try again." }; }
+      setTries({ n: 0, until: 0 });
+      if (remember) setSession({ id, user, ver: 1 }); else clearSession();
+      Auth.current = { id, user };
+      return { ok: true, id, user };
+    },
+
     // A kid changes their own password (needs the old one).
     async changePassword(oldPw, newPw) {
       const cur = Auth.current;

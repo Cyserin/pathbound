@@ -101,6 +101,28 @@
         <p id="login-error" class="login-error hidden"></p>
         <button type="submit" id="login-submit" class="btn-action login-submit">⚔️ Sign In</button>
         <p class="login-help">Forgot your password? Ask Dad to reset it.</p>
+        <div class="login-divider"><span>New adventurer?</span></div>
+        <button type="button" id="login-to-create" class="btn-pill login-alt">✨ Create Account</button>
+      </form>
+      <!-- Phase 12b: kids make their own login -->
+      <form id="create-form" class="login-form hidden" autocomplete="off">
+        <h2 class="create-title">✨ Create Your Account</h2>
+        <p class="create-sub">Pick a username and a secret password. You'll use them to sign in on any device.</p>
+        <div id="create-who" class="create-who hidden"></div>
+        <label for="create-user">Username</label>
+        <input id="create-user" type="text" maxlength="16" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="3–16 letters or numbers" />
+        <small class="create-hint">Letters, numbers and _ only — no spaces.</small>
+        <label for="create-pass">Password</label>
+        <div class="login-pass-row">
+          <input id="create-pass" type="password" maxlength="40" autocomplete="new-password" placeholder="At least 4 letters or numbers" />
+          <button type="button" id="create-show" class="login-eye" title="Show password">👁️</button>
+        </div>
+        <label for="create-pass2">Password again</label>
+        <input id="create-pass2" type="password" maxlength="40" autocomplete="new-password" placeholder="Type it once more" />
+        <label class="login-remember"><input id="create-remember" type="checkbox" checked /> Keep me signed in on this device</label>
+        <p id="create-error" class="login-error hidden"></p>
+        <button type="submit" id="create-submit" class="btn-action login-submit">🐾 Start My Adventure</button>
+        <button type="button" id="create-to-login" class="btn-pill login-alt">⬅️ I already have an account</button>
       </form>
       <!-- Only on Dad's GM device -->
       <div id="login-gm" class="login-gm hidden"></div>
