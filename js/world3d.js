@@ -1,4 +1,4 @@
-// Pathbound 3D World Engine (Three.js + Distinct Front/Back Hero + Archetype 3D Pets + Collision + Signposts)
+// Pathbound 3D World Engine (Three.js + Stylized Hero & Pets + Richer Biomes + Collision + Signposts)
 
 let scene, camera, renderer;
 let playerMesh, petGroup, petRingMesh;
@@ -21,6 +21,15 @@ let worldClock = 0;
 const PLAYER_RADIUS = 0.55;
 
 window.touchMoveVector = window.touchMoveVector || { x: 0, y: 0 };
+
+function makeLimbGeometry(radiusTop, radiusBottom, height, radialSegments = 10) {
+  if (typeof THREE.CapsuleGeometry === "function") {
+    const capRadius = Math.max(0.03, Math.min(radiusTop, radiusBottom) * 0.92);
+    const cylHeight = Math.max(0.04, height - capRadius * 2);
+    return new THREE.CapsuleGeometry(capRadius, cylHeight, 6, radialSegments);
+  }
+  return new THREE.CylinderGeometry(radiusTop, radiusBottom, height, radialSegments);
+}
 
 function setRightDragCursor(active) {
   document.body.style.cursor = active ? "none" : "";
@@ -161,7 +170,7 @@ function createWorldSignpost(x, y, z, title, accentHex = 0xeab308, bgCss = "#1e2
   group.add(post);
 
   const cap = new THREE.Mesh(
-    new THREE.SphereGeometry(0.14, 8, 8),
+    new THREE.SphereGeometry(0.14, 10, 10),
     new THREE.MeshStandardMaterial({ color: accentHex, emissive: accentHex, emissiveIntensity: 0.35 })
   );
   cap.position.y = 1.48;
@@ -276,17 +285,17 @@ function init3DWorld() {
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
-  const hemiLight = new THREE.HemisphereLight(0xffffff, 0x334155, 0.85);
+  const hemiLight = new THREE.HemisphereLight(0xffffff, 0x334155, 0.88);
   scene.add(hemiLight);
 
-  const dirLight = new THREE.DirectionalLight(0xfffbeb, 1.05);
+  const dirLight = new THREE.DirectionalLight(0xfffbeb, 1.08);
   dirLight.position.set(14, 24, 12);
   dirLight.castShadow = true;
   dirLight.shadow.mapSize.width = 1024;
   dirLight.shadow.mapSize.height = 1024;
   scene.add(dirLight);
 
-  const rimLight = new THREE.DirectionalLight(0x93c5fd, 0.42);
+  const rimLight = new THREE.DirectionalLight(0x93c5fd, 0.45);
   rimLight.position.set(-12, 10, -14);
   scene.add(rimLight);
 
@@ -329,6 +338,7 @@ function buildThemeWorld() {
 
   createCourtyardPathsAndDais(themeName);
   createArenaBoundaryMarkers(themeName);
+  createAmbientParticles(themeName);
 
   if (playerMesh) {
     scene.remove(playerMesh);
@@ -370,6 +380,10 @@ function buildThemeWorld() {
     createBush(9.5, 0, 8.5);
     createBush(-5.2, 0, 6.2);
     createBush(6.2, 0, -5.2);
+
+    createFlowerPatch(-3.2, 0, 2.8, 0xf43f5e);
+    createFlowerPatch(4.8, 0, -2.4, 0xfacc15);
+    createFlowerPatch(-6.8, 0, 7.2, 0x38bdf8);
 
     createMushroomCluster(-4.8, 0, 2.2, 0xef4444);
     createMushroomCluster(5.8, 0, 1.5, 0x38bdf8);
@@ -464,6 +478,44 @@ function buildThemeWorld() {
   scene.add(terrainGroup);
 }
 
+function createAmbientParticles(themeName) {
+  const colorHex = themeName === "starlight" ? 0x38bdf8 : (themeName === "citadel" ? 0xfacc15 : 0xfef08a);
+  const moteGeo = new THREE.SphereGeometry(0.05, 6, 6);
+  const moteMat = new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 0.72 });
+
+  for (let i = 0; i < 18; i++) {
+    const angle = (i / 18) * Math.PI * 2;
+    const radius = 4 + (i % 4) * 3.2;
+    const mx = Math.cos(angle) * radius;
+    const mz = Math.sin(angle) * radius;
+    const baseY = 1.1 + (i % 3) * 0.55;
+    const mote = new THREE.Mesh(moteGeo, moteMat);
+    mote.position.set(mx, baseY, mz);
+    propsGroup.add(mote);
+    animatedProps.push({ type: "float", mesh: mote, baseY, phase: i * 0.9 });
+  }
+}
+
+function createFlowerPatch(x, y, z, petalHex = 0xf43f5e) {
+  const group = new THREE.Group();
+  const stemMat = new THREE.MeshStandardMaterial({ color: 0x16a34a, roughness: 0.8 });
+  const petalMat = new THREE.MeshStandardMaterial({ color: petalHex, roughness: 0.6 });
+
+  for (let i = 0; i < 5; i++) {
+    const ox = Math.cos(i * 1.3) * 0.35;
+    const oz = Math.sin(i * 1.7) * 0.35;
+    const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.03, 0.25, 6), stemMat);
+    stem.position.set(ox, 0.125, oz);
+    group.add(stem);
+
+    const flower = new THREE.Mesh(new THREE.SphereGeometry(0.08, 8, 8), petalMat);
+    flower.position.set(ox, 0.26, oz);
+    group.add(flower);
+  }
+  group.position.set(x, y, z);
+  propsGroup.add(group);
+}
+
 function createMushroomCluster(x, y, z, capHex = 0xef4444) {
   const group = new THREE.Group();
   const offsets = [
@@ -473,7 +525,7 @@ function createMushroomCluster(x, y, z, capHex = 0xef4444) {
   ];
   offsets.forEach(([ox, oz, scale]) => {
     const stem = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.08 * scale, 0.11 * scale, 0.42 * scale, 8),
+      new THREE.CylinderGeometry(0.08 * scale, 0.11 * scale, 0.42 * scale, 10),
       new THREE.MeshStandardMaterial({ color: 0xfef3c7, roughness: 0.85 })
     );
     stem.position.set(ox, 0.21 * scale, oz);
@@ -481,7 +533,7 @@ function createMushroomCluster(x, y, z, capHex = 0xef4444) {
     group.add(stem);
 
     const cap = new THREE.Mesh(
-      new THREE.SphereGeometry(0.24 * scale, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.55),
+      new THREE.SphereGeometry(0.24 * scale, 12, 10, 0, Math.PI * 2, 0, Math.PI * 0.55),
       new THREE.MeshStandardMaterial({ color: capHex, roughness: 0.6 })
     );
     cap.position.set(ox, 0.36 * scale, oz);
@@ -495,8 +547,8 @@ function createMushroomCluster(x, y, z, capHex = 0xef4444) {
 }
 
 function attachArticulatedLimbs(group, limbHex, trimHex) {
-  const legGeo = new THREE.BoxGeometry(0.24, 0.56, 0.26);
-  const legMat = new THREE.MeshStandardMaterial({ color: limbHex, roughness: 0.7 });
+  const legGeo = makeLimbGeometry(0.13, 0.11, 0.56, 10);
+  const legMat = new THREE.MeshStandardMaterial({ color: limbHex, roughness: 0.68 });
 
   const leftLegPivot = new THREE.Group();
   leftLegPivot.position.set(-0.22, 0.56, 0);
@@ -514,11 +566,11 @@ function attachArticulatedLimbs(group, limbHex, trimHex) {
   rightLegPivot.add(rightLegMesh);
   group.add(rightLegPivot);
 
-  const armGeo = new THREE.BoxGeometry(0.2, 0.52, 0.22);
-  const armMat = new THREE.MeshStandardMaterial({ color: trimHex || limbHex, roughness: 0.65 });
+  const armGeo = makeLimbGeometry(0.11, 0.095, 0.52, 10);
+  const armMat = new THREE.MeshStandardMaterial({ color: trimHex || limbHex, roughness: 0.62 });
 
   const leftArmPivot = new THREE.Group();
-  leftArmPivot.position.set(-0.54, 1.32, 0);
+  leftArmPivot.position.set(-0.52, 1.32, 0);
   const leftArmMesh = new THREE.Mesh(armGeo, armMat);
   leftArmMesh.position.y = -0.24;
   leftArmMesh.castShadow = true;
@@ -526,7 +578,7 @@ function attachArticulatedLimbs(group, limbHex, trimHex) {
   group.add(leftArmPivot);
 
   const rightArmPivot = new THREE.Group();
-  rightArmPivot.position.set(0.54, 1.32, 0);
+  rightArmPivot.position.set(0.52, 1.32, 0);
   const rightArmMesh = new THREE.Mesh(armGeo, armMat);
   rightArmMesh.position.y = -0.24;
   rightArmMesh.castShadow = true;
@@ -546,76 +598,76 @@ function addHeroFrontAndBackDetails(group, options = {}) {
     hasPauldrons = false
   } = options;
 
-  // Front face details (+Z is forward in our movement math)
-  const eyeGeo = new THREE.BoxGeometry(0.11, 0.11, 0.05);
+  // Front face details (+Z)
+  const eyeGeo = new THREE.SphereGeometry(0.062, 10, 10);
   const eyeMat = new THREE.MeshBasicMaterial({ color: eyeColor });
 
   const leftEye = new THREE.Mesh(eyeGeo, eyeMat);
-  leftEye.position.set(-0.15, 1.8, 0.32);
+  leftEye.position.set(-0.14, 1.79, 0.31);
   group.add(leftEye);
 
   const rightEye = new THREE.Mesh(eyeGeo, eyeMat);
-  rightEye.position.set(0.15, 1.8, 0.32);
+  rightEye.position.set(0.14, 1.79, 0.31);
   group.add(rightEye);
 
   const belt = new THREE.Mesh(
-    new THREE.BoxGeometry(0.88, 0.14, 0.58),
-    new THREE.MeshStandardMaterial({ color: trimColor, metalness: 0.55, roughness: 0.35 })
+    new THREE.CylinderGeometry(0.41, 0.43, 0.14, 14),
+    new THREE.MeshStandardMaterial({ color: trimColor, metalness: 0.5, roughness: 0.35 })
   );
+  belt.scale.set(1.05, 1, 0.72);
   belt.position.set(0, 0.64, 0);
   belt.castShadow = true;
   group.add(belt);
 
   const buckle = new THREE.Mesh(
-    new THREE.BoxGeometry(0.2, 0.18, 0.06),
-    new THREE.MeshStandardMaterial({ color: 0xfef08a, emissive: trimColor, emissiveIntensity: 0.3 })
+    new THREE.SphereGeometry(0.085, 10, 10),
+    new THREE.MeshStandardMaterial({ color: 0xfef08a, emissive: trimColor, emissiveIntensity: 0.35 })
   );
-  buckle.position.set(0, 0.64, 0.29);
+  buckle.scale.set(1.2, 1, 0.5);
+  buckle.position.set(0, 0.64, 0.28);
   group.add(buckle);
 
-  // Back silhouette (-Z): traveler pack + optional cape / shoulder pauldrons
+  // Back silhouette (-Z): sculpted pack + flowing cloak
   const pack = new THREE.Mesh(
-    new THREE.BoxGeometry(0.56, 0.58, 0.26),
-    new THREE.MeshStandardMaterial({ color: packColor, roughness: 0.8 })
+    new THREE.SphereGeometry(0.28, 12, 12),
+    new THREE.MeshStandardMaterial({ color: packColor, roughness: 0.78 })
   );
-  pack.position.set(0, 1.06, -0.36);
+  pack.scale.set(1.05, 1.15, 0.62);
+  pack.position.set(0, 1.06, -0.32);
   pack.castShadow = true;
   group.add(pack);
 
-  const packStrap = new THREE.Mesh(
-    new THREE.BoxGeometry(0.6, 0.1, 0.29),
-    new THREE.MeshStandardMaterial({ color: trimColor, roughness: 0.6 })
-  );
-  packStrap.position.set(0, 1.18, -0.36);
-  group.add(packStrap);
-
   if (hasCape) {
     const cape = new THREE.Mesh(
-      new THREE.BoxGeometry(0.76, 0.78, 0.08),
-      new THREE.MeshStandardMaterial({ color: capeColor, roughness: 0.78 })
+      new THREE.CylinderGeometry(0.26, 0.46, 0.76, 12, 1, true, Math.PI * 0.65, Math.PI * 0.7),
+      new THREE.MeshStandardMaterial({
+        color: capeColor,
+        roughness: 0.78,
+        side: THREE.DoubleSide
+      })
     );
-    cape.position.set(0, 0.98, -0.28);
-    cape.rotation.x = 0.16;
+    cape.position.set(0, 0.96, -0.14);
+    cape.rotation.x = 0.18;
     cape.castShadow = true;
     group.add(cape);
   }
 
   if (hasPauldrons) {
-    const pauldronGeo = new THREE.BoxGeometry(0.32, 0.24, 0.62);
+    const pauldronGeo = new THREE.SphereGeometry(0.2, 12, 10, 0, Math.PI * 2, 0, Math.PI * 0.6);
     const pauldronMat = new THREE.MeshStandardMaterial({
       color: trimColor,
       metalness: 0.45,
-      roughness: 0.4
+      roughness: 0.38
     });
     const lPad = new THREE.Mesh(pauldronGeo, pauldronMat);
-    lPad.position.set(-0.52, 1.38, 0);
-    lPad.rotation.z = 0.22;
+    lPad.position.set(-0.5, 1.36, 0);
+    lPad.rotation.z = 0.25;
     lPad.castShadow = true;
     group.add(lPad);
 
     const rPad = new THREE.Mesh(pauldronGeo, pauldronMat);
-    rPad.position.set(0.52, 1.38, 0);
-    rPad.rotation.z = -0.22;
+    rPad.position.set(0.5, 1.36, 0);
+    rPad.rotation.z = -0.25;
     rPad.castShadow = true;
     group.add(rPad);
   }
@@ -627,36 +679,38 @@ function createStyledExplorer(themeName) {
 
   attachArticulatedLimbs(group, isStar ? 0x1e293b : 0x3f2e21, isStar ? 0x0284c7 : 0x2563eb);
 
-  const bodyGeo = new THREE.BoxGeometry(0.82, 0.85, 0.52);
+  const bodyGeo = new THREE.CylinderGeometry(0.36, 0.42, 0.84, 14);
   const bodyMat = new THREE.MeshStandardMaterial({
     color: isStar ? 0x0284c7 : 0x2563eb,
     roughness: 0.45,
     metalness: isStar ? 0.35 : 0.1
   });
   const body = new THREE.Mesh(bodyGeo, bodyMat);
+  body.scale.set(1.12, 1, 0.78);
   body.position.y = 0.98;
   body.castShadow = true;
   group.add(body);
 
-  const headGeo = new THREE.BoxGeometry(0.62, 0.62, 0.62);
+  const headGeo = new THREE.SphereGeometry(0.34, 16, 14);
   const headMat = new THREE.MeshStandardMaterial({
     color: isStar ? 0xe0f2fe : 0xfde68a,
-    roughness: 0.5
+    roughness: 0.48
   });
   const head = new THREE.Mesh(headGeo, headMat);
-  head.position.y = 1.74;
+  head.scale.set(1.02, 1.05, 0.98);
+  head.position.y = 1.75;
   head.castShadow = true;
   group.add(head);
 
   if (isStar) {
-    const visorGeo = new THREE.BoxGeometry(0.66, 0.22, 0.3);
+    const visorGeo = new THREE.CylinderGeometry(0.35, 0.35, 0.16, 16, 1, false, -0.75, 1.5);
     const visorMat = new THREE.MeshStandardMaterial({
       color: 0x38bdf8,
       emissive: 0x0ea5e9,
-      emissiveIntensity: 0.7
+      emissiveIntensity: 0.75
     });
     const visor = new THREE.Mesh(visorGeo, visorMat);
-    visor.position.set(0, 1.77, 0.22);
+    visor.position.set(0, 1.78, 0.02);
     group.add(visor);
 
     addHeroFrontAndBackDetails(group, {
@@ -694,28 +748,30 @@ function createBeastKinAvatar(peltStyle = "wolf") {
 
   attachArticulatedLimbs(group, cfg.body, cfg.pelt);
 
-  const bodyGeo = new THREE.BoxGeometry(0.85, 0.86, 0.55);
+  const bodyGeo = new THREE.CylinderGeometry(0.38, 0.43, 0.85, 14);
   const bodyMat = new THREE.MeshStandardMaterial({ color: cfg.body, roughness: 0.55, metalness: 0.15 });
   const body = new THREE.Mesh(bodyGeo, bodyMat);
+  body.scale.set(1.12, 1, 0.8);
   body.position.y = 0.99;
   body.castShadow = true;
   group.add(body);
 
-  const peltGeo = new THREE.BoxGeometry(1.18, 0.42, 0.78);
-  const peltMat = new THREE.MeshStandardMaterial({ color: cfg.pelt, roughness: 0.85 });
+  const peltGeo = new THREE.SphereGeometry(0.46, 14, 12);
+  const peltMat = new THREE.MeshStandardMaterial({ color: cfg.pelt, roughness: 0.82 });
   const pelt = new THREE.Mesh(peltGeo, peltMat);
+  pelt.scale.set(1.28, 0.52, 0.88);
   pelt.position.y = 1.38;
   pelt.castShadow = true;
   group.add(pelt);
 
-  const headGeo = new THREE.BoxGeometry(0.65, 0.65, 0.65);
-  const headMat = new THREE.MeshStandardMaterial({ color: 0xe7e5e4, roughness: 0.5 });
+  const headGeo = new THREE.SphereGeometry(0.35, 16, 14);
+  const headMat = new THREE.MeshStandardMaterial({ color: 0xe7e5e4, roughness: 0.48 });
   const head = new THREE.Mesh(headGeo, headMat);
   head.position.y = 1.84;
   head.castShadow = true;
   group.add(head);
 
-  const earGeo = new THREE.ConeGeometry(0.17, 0.42, 6);
+  const earGeo = new THREE.ConeGeometry(0.14, 0.38, 8);
   const earMat = new THREE.MeshStandardMaterial({
     color: cfg.trim,
     emissive: cfg.trim,
@@ -723,13 +779,13 @@ function createBeastKinAvatar(peltStyle = "wolf") {
   });
 
   const leftEar = new THREE.Mesh(earGeo, earMat);
-  leftEar.position.set(-0.22, 2.34, 0);
-  leftEar.rotation.z = 0.18;
+  leftEar.position.set(-0.21, 2.32, 0);
+  leftEar.rotation.z = 0.2;
   group.add(leftEar);
 
   const rightEar = new THREE.Mesh(earGeo, earMat);
-  rightEar.position.set(0.22, 2.34, 0);
-  rightEar.rotation.z = -0.18;
+  rightEar.position.set(0.21, 2.32, 0);
+  rightEar.rotation.z = -0.2;
   group.add(rightEar);
 
   addHeroFrontAndBackDetails(group, {
@@ -748,14 +804,14 @@ function createCourtyardPathsAndDais(themeName) {
   const accentColor = themeName === "starlight" ? 0x1e3a8a : (themeName === "citadel" ? 0x713f12 : 0x3f6212);
   const trimColor = themeName === "starlight" ? 0x38bdf8 : (themeName === "citadel" ? 0xeab308 : 0xa3e635);
 
-  const daisGeo = new THREE.CylinderGeometry(3.2, 3.6, 0.14, 24);
+  const daisGeo = new THREE.CylinderGeometry(3.2, 3.6, 0.14, 28);
   const daisMat = new THREE.MeshStandardMaterial({ color: accentColor, roughness: 0.7, metalness: 0.2 });
   const dais = new THREE.Mesh(daisGeo, daisMat);
   dais.position.set(0, 0.07, 0);
   dais.receiveShadow = true;
   propsGroup.add(dais);
 
-  const ringGeo = new THREE.RingGeometry(3.35, 3.55, 32);
+  const ringGeo = new THREE.RingGeometry(3.35, 3.55, 36);
   const ringMat = new THREE.MeshBasicMaterial({ color: trimColor, side: THREE.DoubleSide });
   const ring = new THREE.Mesh(ringGeo, ringMat);
   ring.rotation.x = -Math.PI / 2;
@@ -776,7 +832,7 @@ function createCourtyardPathsAndDais(themeName) {
 }
 
 function createArenaBoundaryMarkers(themeName) {
-  const markerGeo = new THREE.BoxGeometry(0.75, 1.35, 0.75);
+  const markerGeo = new THREE.CylinderGeometry(0.36, 0.44, 1.35, 10);
   const color = themeName === "starlight" ? 0x38bdf8 : (themeName === "citadel" ? 0xca8a04 : 0x4d7c0f);
   const markerMat = new THREE.MeshStandardMaterial({ color, roughness: 0.65, metalness: 0.2 });
 
@@ -800,7 +856,7 @@ function createArenaBoundaryMarkers(themeName) {
 function createCitadelBanner(x, y, z, clothHex, trimHex) {
   const group = new THREE.Group();
   const pole = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.06, 0.06, 2.2, 8),
+    new THREE.CylinderGeometry(0.06, 0.06, 2.2, 10),
     new THREE.MeshStandardMaterial({ color: 0xd4af37, metalness: 0.7, roughness: 0.3 })
   );
   pole.position.y = 2.6;
@@ -828,7 +884,7 @@ function createCitadelBanner(x, y, z, clothHex, trimHex) {
 function createFloatingRunestone(x, y, z, colorHex) {
   const group = new THREE.Group();
   const ped = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.65, 0.85, 0.5, 8),
+    new THREE.CylinderGeometry(0.65, 0.85, 0.5, 10),
     new THREE.MeshStandardMaterial({ color: 0x3f3f46, roughness: 0.8 })
   );
   ped.position.y = 0.25;
@@ -836,7 +892,7 @@ function createFloatingRunestone(x, y, z, colorHex) {
   group.add(ped);
 
   const stone = new THREE.Mesh(
-    new THREE.OctahedronGeometry(0.55, 0),
+    new THREE.OctahedronGeometry(0.55, 1),
     new THREE.MeshStandardMaterial({
       color: colorHex,
       emissive: colorHex,
@@ -858,7 +914,7 @@ function createFloatingRunestone(x, y, z, colorHex) {
 function createTrainingDummy(x, y, z) {
   const group = new THREE.Group();
   const post = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.14, 0.18, 1.5, 8),
+    new THREE.CylinderGeometry(0.14, 0.18, 1.5, 10),
     new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.9 })
   );
   post.position.y = 0.75;
@@ -866,7 +922,7 @@ function createTrainingDummy(x, y, z) {
   group.add(post);
 
   const torso = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.36, 0.36, 0.95, 10),
+    new THREE.CylinderGeometry(0.36, 0.36, 0.95, 12),
     new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.85 })
   );
   torso.position.y = 1.35;
@@ -874,7 +930,7 @@ function createTrainingDummy(x, y, z) {
   group.add(torso);
 
   const head = new THREE.Mesh(
-    new THREE.SphereGeometry(0.28, 10, 10),
+    new THREE.SphereGeometry(0.28, 12, 12),
     new THREE.MeshStandardMaterial({ color: 0xfbbf24, roughness: 0.75 })
   );
   head.position.y = 2.05;
@@ -890,7 +946,7 @@ function createResourceNode(x, y, z, kind, label) {
   const group = new THREE.Group();
   const isOrb = kind === "orb";
 
-  const nodeGeo = isOrb ? new THREE.OctahedronGeometry(0.48, 0) : new THREE.DodecahedronGeometry(0.52, 0);
+  const nodeGeo = isOrb ? new THREE.OctahedronGeometry(0.48, 1) : new THREE.DodecahedronGeometry(0.52, 0);
   const colorHex = isOrb ? 0x38bdf8 : 0xfacc15;
   const nodeMat = new THREE.MeshStandardMaterial({
     color: colorHex,
@@ -905,7 +961,7 @@ function createResourceNode(x, y, z, kind, label) {
   group.add(nodeMesh);
 
   const baseMesh = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.55, 0.68, 0.2, 8),
+    new THREE.CylinderGeometry(0.55, 0.68, 0.2, 10),
     new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.8 })
   );
   baseMesh.position.y = 0.1;
@@ -935,11 +991,11 @@ function createResourceNode(x, y, z, kind, label) {
 }
 
 function createRock(x, y, z) {
-  const rockGeo = new THREE.DodecahedronGeometry(0.8, 0);
+  const rockGeo = new THREE.DodecahedronGeometry(0.8, 1);
   const rockMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.9 });
   const rock = new THREE.Mesh(rockGeo, rockMat);
   rock.position.set(x, y + 0.36, z);
-  rock.scale.set(1.3, 0.75, 1.1);
+  rock.scale.set(1.3, 0.72, 1.1);
   rock.castShadow = true;
   rock.receiveShadow = true;
   propsGroup.add(rock);
@@ -949,7 +1005,7 @@ function createRock(x, y, z) {
 function createTree(x, y, z) {
   const tree = new THREE.Group();
 
-  const trunkGeo = new THREE.CylinderGeometry(0.28, 0.42, 2.1, 10);
+  const trunkGeo = new THREE.CylinderGeometry(0.24, 0.4, 2.1, 12);
   const trunkMat = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.9 });
   const trunk = new THREE.Mesh(trunkGeo, trunkMat);
   trunk.position.y = 1.05;
@@ -957,17 +1013,19 @@ function createTree(x, y, z) {
   trunk.receiveShadow = true;
   tree.add(trunk);
 
-  const lowerLeavesGeo = new THREE.DodecahedronGeometry(1.35, 1);
+  const lowerLeavesGeo = new THREE.SphereGeometry(1.32, 14, 12);
   const lowerLeavesMat = new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.8 });
   const lowerLeaves = new THREE.Mesh(lowerLeavesGeo, lowerLeavesMat);
+  lowerLeaves.scale.set(1.1, 0.88, 1.1);
   lowerLeaves.position.y = 2.35;
   lowerLeaves.castShadow = true;
   tree.add(lowerLeaves);
 
-  const upperLeavesGeo = new THREE.DodecahedronGeometry(0.95, 1);
+  const upperLeavesGeo = new THREE.SphereGeometry(0.95, 14, 12);
   const upperLeavesMat = new THREE.MeshStandardMaterial({ color: 0x22c55e, roughness: 0.75 });
   const upperLeaves = new THREE.Mesh(upperLeavesGeo, upperLeavesMat);
-  upperLeaves.position.y = 3.25;
+  upperLeaves.scale.set(1.05, 0.9, 1.05);
+  upperLeaves.position.y = 3.22;
   upperLeaves.castShadow = true;
   tree.add(upperLeaves);
 
@@ -977,11 +1035,11 @@ function createTree(x, y, z) {
 }
 
 function createBush(x, y, z) {
-  const bushGeo = new THREE.DodecahedronGeometry(0.65, 1);
+  const bushGeo = new THREE.SphereGeometry(0.62, 12, 10);
   const bushMat = new THREE.MeshStandardMaterial({ color: 0x16a34a, roughness: 0.85 });
   const bush = new THREE.Mesh(bushGeo, bushMat);
-  bush.position.set(x, y + 0.45, z);
-  bush.scale.set(1.2, 0.8, 1.1);
+  bush.position.set(x, y + 0.42, z);
+  bush.scale.set(1.22, 0.78, 1.12);
   bush.castShadow = true;
   propsGroup.add(bush);
   addCollider(x, z, 0.62);
@@ -1014,14 +1072,14 @@ function createSciFiConsole(x, y, z) {
 
 function createSciFiPylon(x, y, z) {
   const group = new THREE.Group();
-  const colGeo = new THREE.CylinderGeometry(0.32, 0.42, 3.2, 8);
+  const colGeo = new THREE.CylinderGeometry(0.32, 0.42, 3.2, 10);
   const colMat = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.65, roughness: 0.35 });
   const col = new THREE.Mesh(colGeo, colMat);
   col.position.y = 1.6;
   col.castShadow = true;
   group.add(col);
 
-  const coreGeo = new THREE.OctahedronGeometry(0.45, 0);
+  const coreGeo = new THREE.OctahedronGeometry(0.45, 1);
   const coreMat = new THREE.MeshStandardMaterial({
     color: 0xa855f7,
     emissive: 0x7e22ce,
@@ -1042,812 +1100,4 @@ function createCastlePillar(x, y, z) {
   const pGeo = new THREE.BoxGeometry(1.25, 3.2, 1.25);
   const pMat = new THREE.MeshStandardMaterial({ color: 0x52525b, roughness: 0.75, metalness: 0.2 });
   const pMesh = new THREE.Mesh(pGeo, pMat);
-  pMesh.position.y = 1.6;
-  pMesh.castShadow = true;
-  pMesh.receiveShadow = true;
-  group.add(pMesh);
-
-  const capGeo = new THREE.BoxGeometry(1.5, 0.35, 1.5);
-  const capMat = new THREE.MeshStandardMaterial({ color: 0x71717a, roughness: 0.7 });
-  const cap = new THREE.Mesh(capGeo, capMat);
-  cap.position.y = 3.35;
-  cap.castShadow = true;
-  group.add(cap);
-
-  group.position.set(x, y, z);
-  propsGroup.add(group);
-  addCollider(x, z, 0.88);
-}
-
-function createCitadelBrazier(x, y, z) {
-  const group = new THREE.Group();
-  const bowlGeo = new THREE.CylinderGeometry(0.55, 0.32, 0.85, 8);
-  const bowlMat = new THREE.MeshStandardMaterial({ color: 0x3f3f46, metalness: 0.6, roughness: 0.4 });
-  const bowl = new THREE.Mesh(bowlGeo, bowlMat);
-  bowl.position.y = 0.42;
-  bowl.castShadow = true;
-  group.add(bowl);
-
-  const flameGeo = new THREE.ConeGeometry(0.38, 0.78, 7);
-  const flameMat = new THREE.MeshStandardMaterial({
-    color: 0xfacc15,
-    emissive: 0xea580c,
-    emissiveIntensity: 0.95
-  });
-  const flame = new THREE.Mesh(flameGeo, flameMat);
-  flame.position.y = 1.15;
-  group.add(flame);
-
-  group.position.set(x, y, z);
-  propsGroup.add(group);
-  addCollider(x, z, 0.56);
-  animatedProps.push({ type: "flame", mesh: flame, baseY: 1.15, phase: x * 2 + z });
-}
-
-function createTallGrass(x, y, z, label, themeName = "fablewood") {
-  const zoneGroup = new THREE.Group();
-
-  const grassGeo = new THREE.BoxGeometry(3.5, 0.22, 3.5);
-  const grassMat = new THREE.MeshBasicMaterial({ color: 0x84cc16, wireframe: true });
-  const grass = new THREE.Mesh(grassGeo, grassMat);
-  grass.position.y = 0.11;
-  zoneGroup.add(grass);
-
-  const dangerRing = new THREE.Mesh(
-    new THREE.RingGeometry(2.15, 2.35, 32),
-    new THREE.MeshBasicMaterial({ color: 0xef4444, side: THREE.DoubleSide, transparent: true, opacity: 0.55 })
-  );
-  dangerRing.rotation.x = -Math.PI / 2;
-  dangerRing.position.y = 0.025;
-  zoneGroup.add(dangerRing);
-
-  const bladeColor = themeName === "starlight" ? 0x38bdf8 : (themeName === "citadel" ? 0xa3e635 : 0x4ade80);
-  const bladeGeo = new THREE.ConeGeometry(0.13, 0.92, 4);
-  const bladeMat = new THREE.MeshStandardMaterial({ color: bladeColor, roughness: 0.7 });
-
-  const blades = [];
-  for (let gx = -1.4; gx <= 1.4; gx += 0.46) {
-    for (let gz = -1.4; gz <= 1.4; gz += 0.46) {
-      const jitterX = Math.sin(gx * 19 + gz * 7) * 0.12;
-      const jitterZ = Math.cos(gx * 11 + gz * 23) * 0.12;
-      const heightScale = 0.72 + (Math.abs(Math.sin(gx * 31 + gz * 13)) * 0.65);
-      const blade = new THREE.Mesh(bladeGeo, bladeMat);
-      blade.position.set(gx + jitterX, 0.45 * heightScale, gz + jitterZ);
-      blade.scale.set(1, heightScale, 1);
-      blade.rotation.z = Math.sin(gx * 7 + gz * 5) * 0.18;
-      blade.rotation.x = Math.cos(gx * 5 + gz * 9) * 0.18;
-      blade.castShadow = true;
-      zoneGroup.add(blade);
-      blades.push(blade);
-    }
-  }
-
-  zoneGroup.position.set(x, y, z);
-  zoneGroup.userData = { type: "tallgrass", label };
-  terrainGroup.add(zoneGroup);
-  interactiveObjects.push(zoneGroup);
-  animatedProps.push({ type: "sway", blades, phase: x + z });
-}
-
-function getPetArchetypeConfig(pet) {
-  const raw = `${String((pet && pet.name) || "")} ${String((pet && pet.role) || "")} ${String((pet && pet.art) || "")}`.toLowerCase();
-
-  if (raw.includes("bot") || raw.includes("mech") || raw.includes("golem") || raw.includes("iron") || raw.includes("unit") || raw.includes("🤖")) {
-    return {
-      archetype: "construct",
-      primary: 0x475569,
-      secondary: 0x1e293b,
-      accent: 0x38bdf8,
-      eye: 0x22d3ee
-    };
-  }
-  if (raw.includes("drake") || raw.includes("wyvern") || raw.includes("dragon") || raw.includes("flame") || raw.includes("ember") || raw.includes("🐉") || raw.includes("🔥")) {
-    return {
-      archetype: "drake",
-      primary: 0xb91c1c,
-      secondary: 0x7f1d1d,
-      accent: 0xfacc15,
-      eye: 0xfef08a
-    };
-  }
-  if (raw.includes("wisp") || raw.includes("spirit") || raw.includes("star") || raw.includes("void") || raw.includes("astral") || raw.includes("✨") || raw.includes("🔮")) {
-    return {
-      archetype: "wisp",
-      primary: 0x6d28d9,
-      secondary: 0x38bdf8,
-      accent: 0xf472b6,
-      eye: 0xffffff
-    };
-  }
-  return {
-    archetype: "beast",
-    primary: 0xd97706,
-    secondary: 0x78350f,
-    accent: 0xfef3c7,
-    eye: 0x111827
-  };
-}
-
-function attachFourLeggedLimbs(group, legHex) {
-  const legGeo = new THREE.BoxGeometry(0.11, 0.26, 0.12);
-  const legMat = new THREE.MeshStandardMaterial({ color: legHex, roughness: 0.7 });
-
-  const makePaw = (px, pz) => {
-    const pivot = new THREE.Group();
-    pivot.position.set(px, 0.26, pz);
-    const mesh = new THREE.Mesh(legGeo, legMat);
-    mesh.position.y = -0.13;
-    mesh.castShadow = true;
-    pivot.add(mesh);
-    group.add(pivot);
-    return pivot;
-  };
-
-  petLimbs = {
-    fl: makePaw(-0.18, 0.22),
-    fr: makePaw(0.18, 0.22),
-    bl: makePaw(-0.18, -0.22),
-    br: makePaw(0.18, -0.22)
-  };
-}
-
-function createSculptedPetMesh(pet) {
-  petLimbs = null;
-  const group = new THREE.Group();
-  const cfg = getPetArchetypeConfig(pet);
-
-  if (cfg.archetype === "wisp") {
-    const core = new THREE.Mesh(
-      new THREE.OctahedronGeometry(0.36, 1),
-      new THREE.MeshStandardMaterial({
-        color: cfg.primary,
-        emissive: cfg.secondary,
-        emissiveIntensity: 0.65,
-        roughness: 0.25
-      })
-    );
-    core.position.set(0, 0.68, 0);
-    core.castShadow = true;
-    group.add(core);
-
-    const shardGeo = new THREE.ConeGeometry(0.09, 0.24, 5);
-    const shardMat = new THREE.MeshStandardMaterial({
-      color: cfg.accent,
-      emissive: cfg.accent,
-      emissiveIntensity: 0.5
-    });
-    const s1 = new THREE.Mesh(shardGeo, shardMat);
-    s1.position.set(-0.26, 1.02, 0);
-    s1.rotation.z = 0.35;
-    group.add(s1);
-
-    const s2 = new THREE.Mesh(shardGeo, shardMat);
-    s2.position.set(0.26, 1.02, 0);
-    s2.rotation.z = -0.35;
-    group.add(s2);
-
-    const tail = new THREE.Mesh(
-      new THREE.ConeGeometry(0.16, 0.42, 6),
-      new THREE.MeshStandardMaterial({ color: cfg.secondary, emissive: cfg.secondary, emissiveIntensity: 0.4 })
-    );
-    tail.position.set(0, 0.52, -0.36);
-    tail.rotation.x = -1.1;
-    group.add(tail);
-
-    return group;
-  }
-
-  attachFourLeggedLimbs(group, cfg.secondary);
-
-  const bodyGeo = cfg.archetype === "construct"
-    ? new THREE.BoxGeometry(0.56, 0.38, 0.68)
-    : new THREE.BoxGeometry(0.52, 0.36, 0.68);
-  const body = new THREE.Mesh(
-    bodyGeo,
-    new THREE.MeshStandardMaterial({
-      color: cfg.primary,
-      roughness: cfg.archetype === "construct" ? 0.35 : 0.65,
-      metalness: cfg.archetype === "construct" ? 0.55 : 0.1
-    })
-  );
-  body.position.set(0, 0.42, 0);
-  body.castShadow = true;
-  group.add(body);
-
-  const headGeo = cfg.archetype === "construct"
-    ? new THREE.BoxGeometry(0.46, 0.34, 0.44)
-    : new THREE.BoxGeometry(0.44, 0.36, 0.42);
-  const head = new THREE.Mesh(
-    headGeo,
-    new THREE.MeshStandardMaterial({ color: cfg.primary, roughness: 0.55 })
-  );
-  head.position.set(0, 0.68, 0.34);
-  head.castShadow = true;
-  group.add(head);
-
-  // Eyes on +Z front face
-  const eyeGeo = new THREE.BoxGeometry(0.08, 0.08, 0.04);
-  const eyeMat = new THREE.MeshBasicMaterial({ color: cfg.eye });
-  const lEye = new THREE.Mesh(eyeGeo, eyeMat);
-  lEye.position.set(-0.12, 0.71, 0.56);
-  group.add(lEye);
-
-  const rEye = new THREE.Mesh(eyeGeo, eyeMat);
-  rEye.position.set(0.12, 0.71, 0.56);
-  group.add(rEye);
-
-  if (cfg.archetype === "construct") {
-    const antenna = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.025, 0.025, 0.28, 6),
-      new THREE.MeshStandardMaterial({ color: cfg.accent, emissive: cfg.accent, emissiveIntensity: 0.6 })
-    );
-    antenna.position.set(0, 0.98, 0.32);
-    group.add(antenna);
-  } else {
-    // Ears or horns
-    const earGeo = cfg.archetype === "drake"
-      ? new THREE.ConeGeometry(0.09, 0.32, 5)
-      : new THREE.ConeGeometry(0.11, 0.24, 5);
-    const earMat = new THREE.MeshStandardMaterial({ color: cfg.accent, roughness: 0.6 });
-
-    const lEar = new THREE.Mesh(earGeo, earMat);
-    lEar.position.set(-0.15, 0.96, 0.32);
-    lEar.rotation.z = 0.2;
-    lEar.castShadow = true;
-    group.add(lEar);
-
-    const rEar = new THREE.Mesh(earGeo, earMat);
-    rEar.position.set(0.15, 0.96, 0.32);
-    rEar.rotation.z = -0.2;
-    rEar.castShadow = true;
-    group.add(rEar);
-
-    if (cfg.archetype === "drake") {
-      const wingGeo = new THREE.BoxGeometry(0.42, 0.05, 0.22);
-      const wingMat = new THREE.MeshStandardMaterial({ color: cfg.accent, roughness: 0.5 });
-      const lWing = new THREE.Mesh(wingGeo, wingMat);
-      lWing.position.set(-0.42, 0.56, -0.04);
-      lWing.rotation.z = 0.35;
-      group.add(lWing);
-
-      const rWing = new THREE.Mesh(wingGeo, wingMat);
-      rWing.position.set(0.42, 0.56, -0.04);
-      rWing.rotation.z = -0.35;
-      group.add(rWing);
-    }
-
-    // Tail on -Z back
-    const tail = new THREE.Mesh(
-      new THREE.ConeGeometry(0.11, 0.42, 6),
-      new THREE.MeshStandardMaterial({ color: cfg.accent, roughness: 0.65 })
-    );
-    tail.position.set(0, 0.54, -0.48);
-    tail.rotation.x = -0.95;
-    tail.castShadow = true;
-    group.add(tail);
-  }
-
-  return group;
-}
-
-function createPetBillboard(pet) {
-  if (petGroup) {
-    scene.remove(petGroup);
-    petGroup = null;
-  }
-  if (petRingMesh) {
-    scene.remove(petRingMesh);
-    petRingMesh = null;
-  }
-  if (!pet) return;
-
-  const artValue = pet.art || "🦊";
-
-  if (isImageArt(artValue)) {
-    const loader = new THREE.TextureLoader();
-    loader.load(artValue, tex => {
-      if (!scene) return;
-      petLimbs = null;
-      const holder = new THREE.Group();
-      const spriteMat = new THREE.SpriteMaterial({ map: tex, transparent: true });
-      const sprite = new THREE.Sprite(spriteMat);
-      sprite.scale.set(1.55, 1.55, 1);
-      sprite.position.set(0, 0.78, 0);
-      holder.add(sprite);
-      holder.position.set(0.6, 0, -1.3);
-      petGroup = holder;
-      scene.add(petGroup);
-    });
-  } else {
-    petGroup = createSculptedPetMesh(pet);
-    petGroup.position.set(0.6, 0, -1.3);
-    scene.add(petGroup);
-  }
-
-  const ringGeo = new THREE.RingGeometry(0.34, 0.48, 24);
-  const ringMat = new THREE.MeshBasicMaterial({
-    color: 0xfacc15,
-    side: THREE.DoubleSide,
-    transparent: true,
-    opacity: 0.42
-  });
-  petRingMesh = new THREE.Mesh(ringGeo, ringMat);
-  petRingMesh.rotation.x = -Math.PI / 2;
-  petRingMesh.position.set(0.6, 0.02, -1.3);
-  scene.add(petRingMesh);
-}
-
-function setupEventListeners() {
-  window.addEventListener("keydown", e => {
-    if (e.target && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
-    keysPressed[e.key.toLowerCase()] = true;
-  });
-
-  window.addEventListener("keyup", e => {
-    keysPressed[e.key.toLowerCase()] = false;
-  });
-
-  window.addEventListener("blur", clearMovementInputs);
-
-  document.addEventListener("pointerlockchange", () => {
-    const canvas = document.getElementById("game-canvas");
-    const locked = Boolean(canvas && document.pointerLockElement === canvas);
-    if (!locked && isDraggingRight) {
-      isDraggingRight = false;
-      setRightDragCursor(false);
-    }
-  });
-
-  document.addEventListener("contextmenu", e => {
-    if (e.target && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
-    e.preventDefault();
-  }, { capture: true });
-
-  const camZone = document.getElementById("camera-touch-zone");
-  if (camZone) {
-    camZone.addEventListener("touchstart", e => {
-      if (!e.touches || !e.touches.length) return;
-      isDraggingLeft = true;
-      previousMousePosition = { x: e.touches[0].clientX, y: e.touches[0].clientY };
-    }, { passive: true });
-
-    camZone.addEventListener("touchmove", e => {
-      if (!isDraggingLeft || !e.touches || !e.touches.length) return;
-      const dx = e.touches[0].clientX - previousMousePosition.x;
-      const dy = e.touches[0].clientY - previousMousePosition.y;
-      cameraOrbitYaw -= dx * 0.008;
-      cameraPitch = Math.max(0.15, Math.min(1.25, cameraPitch + dy * 0.006));
-      previousMousePosition = { x: e.touches[0].clientX, y: e.touches[0].clientY };
-    }, { passive: true });
-
-    camZone.addEventListener("touchend", () => {
-      isDraggingLeft = false;
-      window.touchMoveVector = { x: 0, y: 0 };
-    });
-
-    camZone.addEventListener("touchcancel", () => {
-      isDraggingLeft = false;
-      window.touchMoveVector = { x: 0, y: 0 };
-    });
-  }
-
-  window.addEventListener("mousedown", e => {
-    if (e.button !== 0 && e.button !== 2) return;
-    if (e.target.closest(".modal:not(.hidden)") || e.target.closest("input, textarea, select, button")) return;
-    if (e.button === 0) isDraggingLeft = true;
-    if (e.button === 2) {
-      isDraggingRight = true;
-      setRightDragCursor(true);
-      requestRightPointerLock();
-    }
-    previousMousePosition = { x: e.clientX, y: e.clientY };
-  });
-
-  window.addEventListener("mousemove", e => {
-    if (!isDraggingLeft && !isDraggingRight) return;
-
-    const canvas = document.getElementById("game-canvas");
-    const isLocked = Boolean(canvas && document.pointerLockElement === canvas);
-
-    const dx = isLocked ? (e.movementX || 0) : (e.clientX - previousMousePosition.x);
-    const dy = isLocked ? (e.movementY || 0) : (e.clientY - previousMousePosition.y);
-
-    if (isDraggingLeft) {
-      cameraOrbitYaw -= dx * 0.007;
-      cameraPitch = Math.max(0.15, Math.min(1.25, cameraPitch + dy * 0.006));
-    }
-
-    if (isDraggingRight) {
-      playerYaw -= dx * 0.007;
-      cameraOrbitYaw = 0;
-      cameraPitch = Math.max(0.15, Math.min(1.25, cameraPitch + dy * 0.006));
-    }
-
-    if (!isLocked) {
-      previousMousePosition = { x: e.clientX, y: e.clientY };
-    }
-  });
-
-  window.addEventListener("mouseup", e => {
-    if (e.button === 0) isDraggingLeft = false;
-    if (e.button === 2) {
-      isDraggingRight = false;
-      setRightDragCursor(false);
-      releasePointerLock();
-    }
-  });
-
-  window.addEventListener("wheel", e => {
-    if (e.target.closest(".modal:not(.hidden)") || e.target.closest("input, textarea, select")) return;
-    e.preventDefault();
-    targetCameraDist = Math.max(4, Math.min(20, targetCameraDist + e.deltaY * 0.008));
-  }, { passive: false });
-
-  const zoomBtn = document.getElementById("btn-touch-zoom");
-  if (zoomBtn) {
-    zoomBtn.addEventListener("click", () => {
-      const zoomSteps = [5, 9, 14, 19];
-      const nextStep = zoomSteps.find(d => d > targetCameraDist + 0.5) ?? zoomSteps[0];
-      targetCameraDist = nextStep;
-    });
-  }
-
-  const jumpBtn = document.getElementById("btn-touch-jump");
-  if (jumpBtn) {
-    jumpBtn.addEventListener("click", () => checkInteractions(true));
-  }
-
-  const interactBtn = document.getElementById("btn-touch-interact");
-  if (interactBtn) {
-    interactBtn.addEventListener("click", () => {
-      window.triggeredInteract = true;
-      checkInteractions(true);
-    });
-  }
-}
-
-window.setBattleCooldown = function(ms = 4000) {
-  battleCooldownUntil = Date.now() + ms;
-};
-
-function triggerEncounter(label) {
-  if (typeof window.startWildBattle !== "function") {
-    console.warn("startWildBattle is not loaded yet.");
-    return;
-  }
-  battleCooldownUntil = Date.now() + 4000;
-  clearMovementInputs();
-  window.startWildBattle(label);
-}
-
-function gatherResourceNode(obj) {
-  const now = Date.now();
-  const data = obj.userData || {};
-  if (data.nextAvailableAt && now < data.nextAvailableAt) return;
-
-  data.nextAvailableAt = now + 15000;
-  if (data.nodeMesh) {
-    data.nodeMesh.visible = false;
-  }
-
-  const acc = typeof window.getActiveAccount === "function" ? window.getActiveAccount() : null;
-  if (acc) {
-    if (data.kind === "orb") {
-      acc.captureOrbs = (typeof acc.captureOrbs === "number" ? acc.captureOrbs : 3) + 1;
-      if (typeof window.pushRealmChat === "function") {
-        window.pushRealmChat("System", `Gathered ${data.label || "Capture Shrine"} (+1 Capture Orb)!`);
-      }
-    } else {
-      const bonusCoins = 20;
-      acc.coins = (acc.coins || 0) + bonusCoins;
-      if (typeof window.pushRealmChat === "function") {
-        window.pushRealmChat("System", `Gathered ${data.label || "Gold Vein"} (+${bonusCoins} Pet Coins)!`);
-      }
-    }
-    if (typeof window.renderHUD === "function") window.renderHUD();
-    if (typeof window.saveState === "function") window.saveState();
-  }
-}
-
-function updateAnimatedProps() {
-  const now = Date.now();
-  animatedProps.forEach(item => {
-    if (item.type === "float" && item.mesh) {
-      item.mesh.position.y = item.baseY + Math.sin(worldClock * 1.8 + item.phase) * 0.16;
-      item.mesh.rotation.y += 0.025;
-    } else if (item.type === "flame" && item.mesh) {
-      const flicker = 0.88 + Math.sin(worldClock * 7.5 + item.phase) * 0.18;
-      item.mesh.scale.set(1, flicker, 1);
-    } else if (item.type === "sway" && Array.isArray(item.blades)) {
-      const wind = Math.sin(worldClock * 2.2 + item.phase) * 0.08;
-      item.blades.forEach((b, idx) => {
-        b.rotation.z = wind + Math.sin(idx) * 0.12;
-      });
-    }
-  });
-
-  interactiveObjects.forEach(obj => {
-    const data = obj.userData || {};
-    if (data.type === "resource" && data.nodeMesh && !data.nodeMesh.visible && now >= (data.nextAvailableAt || 0)) {
-      data.nodeMesh.visible = true;
-    }
-  });
-}
-
-function updateLimbAnimation(speedRatio) {
-  if (!playerLimbs) return;
-  const clamped = Math.max(0, Math.min(1.4, speedRatio));
-  const swingAngle = clamped > 0.04 ? Math.sin(worldClock * 4.4) * 0.62 * clamped : 0;
-
-  playerLimbs.leftLegPivot.rotation.x += (swingAngle - playerLimbs.leftLegPivot.rotation.x) * 0.25;
-  playerLimbs.rightLegPivot.rotation.x += (-swingAngle - playerLimbs.rightLegPivot.rotation.x) * 0.25;
-  playerLimbs.leftArmPivot.rotation.x += (-swingAngle * 0.72 - playerLimbs.leftArmPivot.rotation.x) * 0.25;
-  playerLimbs.rightArmPivot.rotation.x += (swingAngle * 0.72 - playerLimbs.rightArmPivot.rotation.x) * 0.25;
-}
-
-function updatePetLimbAnimation(speedRatio) {
-  if (!petLimbs) return;
-  const clamped = Math.max(0, Math.min(1.4, speedRatio));
-  const stride = clamped > 0.04 ? Math.sin(worldClock * 5.2) * 0.55 * clamped : 0;
-
-  petLimbs.fl.rotation.x += (stride - petLimbs.fl.rotation.x) * 0.25;
-  petLimbs.fr.rotation.x += (-stride - petLimbs.fr.rotation.x) * 0.25;
-  petLimbs.bl.rotation.x += (-stride - petLimbs.bl.rotation.x) * 0.25;
-  petLimbs.br.rotation.x += (stride - petLimbs.br.rotation.x) * 0.25;
-}
-
-function updatePlayer() {
-  if (!playerMesh || !camera) return;
-
-  worldClock += 0.04;
-  updateAnimatedProps();
-
-  const modalOpen = Boolean(document.querySelector(".modal:not(.hidden)"));
-  if (modalOpen) {
-    forwardVelocity = 0;
-    strafeVelocity = 0;
-    updateLimbAnimation(0);
-    updatePetLimbAnimation(0);
-    updateWorldPrompt("");
-    return;
-  }
-
-  const maxSpeed = 0.095;
-  const turnSpeed = 0.045;
-
-  const forwardInput =
-    (keysPressed["w"] || keysPressed["arrowup"] ? 1 : 0) -
-    (keysPressed["s"] || keysPressed["arrowdown"] ? 1 : 0) -
-    (window.touchMoveVector ? window.touchMoveVector.y : 0);
-
-  const turnInput =
-    (keysPressed["a"] || keysPressed["arrowleft"] ? 1 : 0) -
-    (keysPressed["d"] || keysPressed["arrowright"] ? 1 : 0);
-
-  const strafeInput =
-    (keysPressed["q"] ? 1 : 0) -
-    (keysPressed["e"] ? 1 : 0) -
-    (window.touchMoveVector ? window.touchMoveVector.x : 0);
-
-  if (turnInput !== 0) {
-    playerYaw += turnInput * turnSpeed;
-  }
-
-  const targetForwardVel = Math.max(-maxSpeed, Math.min(maxSpeed, forwardInput * maxSpeed));
-  const targetStrafeVel = Math.max(-maxSpeed, Math.min(maxSpeed, strafeInput * maxSpeed));
-
-  forwardVelocity += (targetForwardVel - forwardVelocity) * 0.25;
-  strafeVelocity += (targetStrafeVel - strafeVelocity) * 0.25;
-
-  if (Math.abs(forwardVelocity) < 0.001 && targetForwardVel === 0) forwardVelocity = 0;
-  if (Math.abs(strafeVelocity) < 0.001 && targetStrafeVel === 0) strafeVelocity = 0;
-
-  playerMesh.position.y = 0;
-  playerMesh.rotation.y = playerYaw;
-
-  const moveMag = Math.hypot(forwardVelocity, strafeVelocity);
-  const speedRatio = moveMag / maxSpeed;
-  updateLimbAnimation(speedRatio);
-
-  const fwdX = Math.sin(playerYaw);
-  const fwdZ = Math.cos(playerYaw);
-  const leftX = -Math.cos(playerYaw);
-  const leftZ = Math.sin(playerYaw);
-
-  if (forwardVelocity !== 0 || strafeVelocity !== 0) {
-    playerMesh.position.x += fwdX * forwardVelocity + leftX * strafeVelocity;
-    playerMesh.position.z += fwdZ * forwardVelocity + leftZ * strafeVelocity;
-    resolveObstacleCollisions();
-  }
-
-  const desiredPetX = playerMesh.position.x - fwdX * 1.45 + leftX * 0.65;
-  const desiredPetZ = playerMesh.position.z - fwdZ * 1.45 + leftZ * 0.65;
-
-  if (petGroup) {
-    const prevX = petGroup.position.x;
-    const prevZ = petGroup.position.z;
-    petGroup.position.x += (desiredPetX - petGroup.position.x) * 0.09;
-    petGroup.position.z += (desiredPetZ - petGroup.position.z) * 0.09;
-    petGroup.position.y = 0;
-
-    const petStepDist = Math.hypot(petGroup.position.x - prevX, petGroup.position.z - prevZ);
-    updatePetLimbAnimation(Math.min(1.3, petStepDist / 0.065));
-
-    const moveDx = petGroup.position.x - prevX;
-    const moveDz = petGroup.position.z - prevZ;
-    if (moveDx * moveDx + moveDz * moveDz > 0.00004) {
-      const targetPetYaw = Math.atan2(moveDx, moveDz);
-      petGroup.rotation.y = targetPetYaw;
-    }
-  }
-
-  if (petRingMesh) {
-    petRingMesh.position.x += (desiredPetX - petRingMesh.position.x) * 0.09;
-    petRingMesh.position.z += (desiredPetZ - petRingMesh.position.z) * 0.09;
-    petRingMesh.position.y = 0.02;
-  }
-
-  cameraDist += (targetCameraDist - cameraDist) * 0.18;
-  const totalYaw = playerYaw + cameraOrbitYaw;
-  const horizDist = Math.cos(cameraPitch) * cameraDist;
-  const vertDist = Math.sin(cameraPitch) * cameraDist;
-
-  const camX = playerMesh.position.x - Math.sin(totalYaw) * horizDist;
-  const camZ = playerMesh.position.z - Math.cos(totalYaw) * horizDist;
-  camera.position.set(camX, playerMesh.position.y + 0.8 + vertDist, camZ);
-  camera.lookAt(playerMesh.position.x, playerMesh.position.y + 0.8, playerMesh.position.z);
-
-  checkInteractions(false);
-}
-
-function checkInteractions(manualTrigger = false) {
-  if (!playerMesh) return;
-  const modalOpen = Boolean(document.querySelector(".modal:not(.hidden)"));
-  if (modalOpen) {
-    updateWorldPrompt("");
-    return;
-  }
-
-  let nearInteractable = false;
-  let activePromptText = "";
-  const interactBtn = document.getElementById("btn-touch-interact");
-  const now = Date.now();
-  const pressedInteract = keysPressed["f"] || window.triggeredInteract || manualTrigger;
-
-  for (const obj of interactiveObjects) {
-    const dist = playerMesh.position.distanceTo(obj.position);
-    const data = obj.userData || {};
-
-    if (data.type === "resource") {
-      const available = !data.nextAvailableAt || now >= data.nextAvailableAt;
-      if (dist < 2.6 && available) {
-        nearInteractable = true;
-        activePromptText = `[F] Gather ${data.label || "Resource"}`;
-        if (interactBtn) interactBtn.classList.remove("hidden");
-        if (pressedInteract) {
-          window.triggeredInteract = false;
-          keysPressed["f"] = false;
-          gatherResourceNode(obj);
-          break;
-        }
-      }
-    } else if (dist < 2.4) {
-      nearInteractable = true;
-      const onCooldown = now < battleCooldownUntil;
-      activePromptText = onCooldown
-        ? `${data.label || "Beast Trial"} (Safe cooldown...)`
-        : `[F] or Step In: ${data.label || "Beast Trial"}`;
-      if (interactBtn) interactBtn.classList.remove("hidden");
-
-      const steppedIntoWildZone = dist < 1.85 && !onCooldown;
-      if (steppedIntoWildZone || (pressedInteract && !onCooldown)) {
-        window.triggeredInteract = false;
-        triggerEncounter(data.label);
-        break;
-      }
-    }
-  }
-
-  updateWorldPrompt(activePromptText);
-  if (!nearInteractable && interactBtn) {
-    interactBtn.classList.add("hidden");
-  }
-}
-
-function animate() {
-  requestAnimationFrame(animate);
-  updatePlayer();
-  if (renderer && scene && camera) {
-    renderer.render(scene, camera);
-  }
-}
-
-window.addEventListener("resize", () => {
-  const container = document.getElementById("world-container");
-  if (!container || !renderer || !camera) return;
-  const width = Math.max(1, container.clientWidth);
-  const height = Math.max(1, container.clientHeight);
-  camera.aspect = width / height;
-  camera.updateProjectionMatrix();
-  renderer.setSize(width, height);
-});
-
-window.addEventListener("DOMContentLoaded", () => {
-  init3DWorld();
-});
-
-window.onModalOpened = function(modalId) {
-  clearMovementInputs();
-  if (modalId === "modal-chars") {
-    renderCharacterSlots();
-  }
-};
-
-function renderCharacterSlots() {
-  const acc = getActiveAccount();
-  const list = document.getElementById("character-slots-list");
-  if (!acc || !list) return;
-  list.innerHTML = "";
-
-  for (let i = 0; i < 3; i++) {
-    const isUnlocked = i < acc.unlockedSlots;
-    const char = acc.characters[i];
-    const card = document.createElement("div");
-    card.className = "profile-card";
-
-    if (isUnlocked && char) {
-      card.innerHTML = `
-        <h3>Slot ${i + 1}: ${char.name}</h3>
-        <p>Lvl ${char.level} • ${char.charClass}</p>
-        <p><small>${GAME_DATA.themes[char.theme].name}</small></p>
-        <button class="btn-action" style="margin-top:8px;" onclick="switchCharacterSlot(${i})">Play Slot</button>
-      `;
-    } else {
-      card.innerHTML = `
-        <h3>Slot ${i + 1} (Locked)</h3>
-        <p>Cost: 300 Pet Coins</p>
-        <button class="btn-action" style="margin-top:8px;" onclick="unlockSlot(${i})">Unlock Slot</button>
-      `;
-    }
-    list.appendChild(card);
-  }
-}
-
-window.switchCharacterSlot = function(index) {
-  const acc = getActiveAccount();
-  if (!acc.characters[index]) {
-    acc.characters[index] = {
-      slotId: index + 1,
-      name: acc.displayName + " (Alt)",
-      theme: acc.isGM ? "citadel" : (acc.characters[0].theme === "fablewood" ? "starlight" : "fablewood"),
-      charClass: "Merchant",
-      level: 1,
-      xp: 0,
-      talentPoints: 1,
-      talents: {},
-      freeResets: 1,
-      resetCost: 100,
-      activePetUid: acc.pets[0].uid,
-      equippedSets: {},
-      peltStyle: "wolf"
-    };
-  }
-  acc.activeSlotIndex = index;
-  saveState();
-  buildThemeWorld();
-  renderHUD();
-  document.getElementById("modal-chars").classList.add("hidden");
-};
-
-window.unlockSlot = function(index) {
-  const acc = getActiveAccount();
-  if (acc.coins >= 300) {
-    acc.coins -= 300;
-    acc.unlockedSlots = Math.max(acc.unlockedSlots, index + 1);
-    saveState();
-    renderCharacterSlots();
-    renderHUD();
-  } else {
-    alert("Not enough Pet Coins! Complete more chores or idle expeditions.");
-  }
-};
+  pMesh
