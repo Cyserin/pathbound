@@ -11,7 +11,7 @@
   <!-- TOP HUD BAR -->
   <header id="top-hud" class="hud-bar">
     <div class="hud-left">
-      <button id="btn-switch-profile" class="btn-pill">Switch Profile</button>
+      <button id="btn-switch-profile" class="btn-pill" title="Account / Sign out">👤 Account</button>
       <div class="char-badge">
         <span id="hud-char-name">Hero</span>
         <span id="hud-char-meta" class="sub-tag">Lvl 1 • Beastmaster</span>
@@ -83,13 +83,39 @@
     </aside>
   </main>
 
-  <!-- PROFILE SELECTOR OVERLAY -->
+  <!-- Phase 12: SIGN-IN SCREEN (like a regular online game — no list of players) -->
   <div id="profile-screen" class="overlay-screen">
-    <div class="profile-box">
-      <h1>Welcome to Pathbound</h1>
-      <p class="subtitle">Who's playing?</p>
-      <div class="profile-grid"></div>
+    <div class="profile-box login-box">
+      <div class="login-crest">🐾</div>
+      <h1>Pathbound</h1>
+      <p class="subtitle">Sign in to your adventure</p>
+      <form id="login-form" class="login-form" autocomplete="on">
+        <label for="login-user">Username</label>
+        <input id="login-user" type="text" maxlength="16" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="Your username" />
+        <label for="login-pass">Password</label>
+        <div class="login-pass-row">
+          <input id="login-pass" type="password" maxlength="40" autocomplete="current-password" placeholder="Your password" />
+          <button type="button" id="login-show" class="login-eye" title="Show password">👁️</button>
+        </div>
+        <label class="login-remember"><input id="login-remember" type="checkbox" checked /> Keep me signed in on this device</label>
+        <p id="login-error" class="login-error hidden"></p>
+        <button type="submit" id="login-submit" class="btn-action login-submit">⚔️ Sign In</button>
+        <p class="login-help">Forgot your password? Ask Dad to reset it.</p>
+      </form>
+      <!-- Only on Dad's GM device -->
+      <div id="login-gm" class="login-gm hidden"></div>
       <p class="profile-loading">Loading your realm…</p>
+    </div>
+  </div>
+
+  <!-- Phase 12: 👤 ACCOUNT (sign out / change password) -->
+  <div id="modal-account" class="modal hidden">
+    <div class="modal-content account-content">
+      <div class="modal-header">
+        <h2>👤 Account</h2>
+        <button class="close-modal">✕</button>
+      </div>
+      <div id="account-body"></div>
     </div>
   </div>
 
@@ -377,6 +403,10 @@
             <button id="btn-gm-playtest-reset" class="btn-small">🔄 Restart Playtest</button>
           </div>
           <hr />
+          <h3>🔑 Player Logins</h3>
+          <p><small>Each kid signs in with their own username + password (the sign-in screen never lists players). Their device remembers them if "Keep me signed in" is ticked.</small></p>
+          <div id="gm-logins"></div>
+          <hr />
           <h3>🧪 Testing</h3>
           <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
             <select id="gm-reset-kid-select">
@@ -411,6 +441,7 @@
   <script src="js/config.js"></script>
   <script src="js/data.js"></script>
   <script src="js/hero.js"></script>
+  <script src="js/auth.js"></script>
   <script src="js/state.js"></script>
   <script src="js/petmastery.js"></script>
   <script src="js/balance.js"></script>

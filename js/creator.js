@@ -20,7 +20,9 @@ const Creator = (() => {
     el("creator-name-row").classList.toggle("hidden", mode === "edit");
     el("creator-class-row").classList.toggle("hidden", mode === "edit");
     el("creator-confirm").textContent = mode === "edit" ? "Save Look" : "Begin Adventure ➜";
-    el("creator-cancel").classList.toggle("hidden", mode !== "edit");
+    // Phase 12: on a brand-new account the button signs out (wrong account? go back to sign-in).
+    el("creator-cancel").classList.remove("hidden");
+    el("creator-cancel").textContent = mode === "edit" ? "Cancel" : "🚪 Sign Out";
     el("creator-name").value = draft.name;
     renderOptions();
     startPreview();
@@ -240,7 +242,9 @@ const Creator = (() => {
 
   document.addEventListener("DOMContentLoaded", () => {
     el("creator-confirm").addEventListener("click", confirm);
-    el("creator-cancel").addEventListener("click", close);
+    el("creator-cancel").addEventListener("click", () => {
+      if (mode === "new" && window.signOut) window.signOut(); else close();
+    });
     el("creator-name").addEventListener("input", e => { draft.name = e.target.value; });
   });
 

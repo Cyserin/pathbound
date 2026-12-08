@@ -7,7 +7,7 @@ window.onModalOpened = function(modalId) {
   if (modalId === "modal-pets") renderPetSanctuary();
   if (modalId === "modal-chores") renderChoreBoard();
   if (modalId === "modal-shop") renderShop();
-  if (modalId === "modal-gm") renderGMPanel();
+  if (modalId === "modal-gm") { renderGMPanel(); renderGMLogins(); }
 };
 
 // Rolls daily chores over at midnight (local time).
@@ -565,6 +565,47 @@ function renderGMPanel() {
   }
 
   ensureGMCustomQuestBox();
+}
+
+// Phase 12: 🔑 Player Logins — Dad sets each kid's username + password.
+async function renderGMLogins() {
+  const box = document.getElementById("gm-logins");
+  if (!box || !window.Auth) return;
+  const names = await Auth.usernamesById();
+  box.innerHTML = KID_PROFILES.map(p => {
+    const user = names[p.id];
+    const acc = appState.accounts[p.id];
+    const char = acc && acc.characters[acc.activeSlotIndex];
+    return `<div class="gm-login-row" data-kid="${p.id}">
+      <div class="gm-login-head">${p.icon} <b>${p.label}</b>${char ? ` <small>(${escapeHtml(char.name)} • Lvl ${char.level})</small>` : ""}
+        — ${user ? `username <b class="gm-login-user">${escapeHtml(user)}</b>` : `<span class="gm-login-none">no login yet — they can't sign in</span>`}</div>
+      <div class="gm-login-form">
+        <input type="text" class="gm-login-name" maxlength="16" placeholder="Username" value="${escapeHtml(user || "")}" autocapitalize="none" autocomplete="off" />
+        <input type="text" class="gm-login-pass" maxlength="40" placeholder="${user ? "New password" : "Password"}" autocomplete="off" />
+        <button class="btn-small gm-login-save">💾 ${user ? "Update" : "Set"} Login</button>
+        ${user ? `<button class="btn-small gm-login-kick" title="Every device they're signed in on has to sign in again">🚪 Sign Out All Devices</button>` : ""}
+      </div>
+      <small class="gm-login-msg"></small>
+    </div>`;
+  }).join("");
+  box.querySelectorAll(".gm-login-row").forEach(row => {
+    const id = row.dataset.kid;
+    const msg = row.querySelector(".gm-login-msg");
+    row.querySelector(".gm-login-save").addEventListener("click", async () => {
+      const name = row.querySelector(".gm-login-name").value;
+      const pass = row.querySelector(".gm-login-pass").value;
+      const res = await Auth.gmSetLogin(id, name, pass);
+      if (!res.ok) { msg.textContent = `⚠️ ${res.msg}`; return; }
+      showPathboundToast("🔑 Login saved", `${KID_PROFILES.find(p => p.id === id).label} signs in as "${res.user}".`, "#4ade80");
+      renderGMLogins();
+    });
+    const kick = row.querySelector(".gm-login-kick");
+    if (kick) kick.addEventListener("click", async () => {
+      if (!confirm("Sign them out on every device? They'll need their username + password to get back in.")) return;
+      const res = await Auth.gmSignOutEverywhere(id);
+      msg.textContent = res.ok ? "✅ Signed out everywhere (takes effect next time the game opens)." : `⚠️ ${res.msg}`;
+    });
+  });
 }
 
 window.approveChore = function(reqId) {
