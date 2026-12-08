@@ -317,7 +317,7 @@ function createPet(template, ownerId, level = 1) {
     art: template.art || "🐾",
     originTheme: template.originTheme || "meadow",
     level, xp: 0, talentPoints: level, talents: {}, freeResets: 1, resetCost: 100,
-    bond: 20, stars: 1, rankTitle: "Hatchling",
+    bond: 20, stars: 1, rankTitle: "Hatchling", attune: 20,
     maxHp: stats.maxHp, atk: stats.atk
   };
 }
@@ -407,6 +407,8 @@ function normalizeAccount(acc) {
     c.level = Math.max(1, Number(c.level) || 1);
     c.xp = Number(c.xp) || 0;
     if (!c.talents) c.talents = {};
+    if (typeof c.freeResets !== "number") c.freeResets = 1;
+    if (typeof c.resetCost !== "number") c.resetCost = 100;
     if (!c.equippedSets) c.equippedSets = {};
     // Zone progress (Firebase drops empty objects/arrays, so re-fill them).
     if (!c.zones || typeof c.zones !== "object") c.zones = {};
@@ -418,6 +420,8 @@ function normalizeAccount(acc) {
   });
   acc.customQuests.forEach(q => { if (!q.status) q.status = "active"; });
   if (!acc.characters[acc.activeSlotIndex]) acc.activeSlotIndex = 0;
+  // Phase 5: shared role talents, role mastery, attunement (+ one-time migration).
+  if (window.PetMastery) PetMastery.ensureAccount(acc);
   return acc;
 }
 
@@ -536,6 +540,13 @@ function enterWorld() {
   if (window.refreshPathboundLoops) window.refreshPathboundLoops();
   if (window.Onboarding) Onboarding.refresh();
   if (window.showPendingNotifications) window.showPendingNotifications(getActiveAccount());
+  const accNow = getActiveAccount();
+  if (accNow && accNow.petTalentsMigratedNotice && window.showPathboundToast) {
+    accNow.petTalentsMigratedNotice = false;
+    setTimeout(() => window.showPathboundToast("🌳 New: Shared Pet Talents!",
+      "Talents now belong to each role (Tank, Healer, Melee, Ranged) — every pet of that role shares them. Check the Talents window!", "#a78bfa"), 2500);
+    Realm.saveMyAccount(true);
+  }
   if (window.Zones) Zones.showBanner(Zones.current(getActiveChar()));
 }
 

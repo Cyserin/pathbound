@@ -459,3 +459,25 @@ body.no-hud #minimap-wrap, body.no-hud .zone-banner { display: none !important; 
   #battle-stage { margin-bottom: 6px; }
 }
 #battle-stage.unavailable { display: none; }
+
+/* ---------- Phase 5: shared pet talents, traits, attunement ---------- */
+.role-tabs { display: flex; gap: 6px; flex-wrap: wrap; margin: 8px 0; }
+.role-tab.active { background: rgba(250, 204, 21, 0.25); border-color: #facc15; }
+.role-tab .pip { background: #22c55e; color: #052e16; border-radius: 9px; padding: 0 6px; font-weight: 700; margin-left: 2px; }
+.pet-talent-head { display: flex; gap: 12px; justify-content: space-between; flex-wrap: wrap; background: rgba(0,0,0,0.22); padding: 10px; border-radius: 8px; }
+.pet-talent-head > div { flex: 1 1 180px; display: flex; flex-direction: column; gap: 4px; align-items: flex-start; }
+.attune-wrap { min-width: 160px; }
+.attune-bar { width: 100%; height: 8px; background: #1e293b; border-radius: 5px; overflow: hidden; }
+.attune-bar > div { height: 100%; background: linear-gradient(90deg, #a78bfa, #38bdf8); }
+.attune-line { display: flex; align-items: center; gap: 6px; margin-top: 4px; }
+.attune-line .attune-bar { flex: 1; }
+.trait-chip { display: inline-block; font-size: 0.75rem; padding: 2px 8px; border-radius: 10px; background: rgba(56, 189, 248, 0.18); border: 1px solid rgba(56, 189, 248, 0.5); color: #e0f2fe; margin-right: 4px; white-space: nowrap; }
+.attune-chip { background: rgba(167, 139, 250, 0.18); border-color: rgba(167, 139, 250, 0.55); color: #ede9fe; }
+.catchup-chip { background: rgba(34, 197, 94, 0.18); border-color: rgba(34, 197, 94, 0.55); color: #dcfce7; }
+.battle-traits { margin: 2px 0 4px; }
+.talent-tier { margin-top: 10px; }
+.tier-label { font-size: 0.8rem; font-weight: 700; color: #fde047; margin-bottom: 6px; }
+.talent-row.locked { opacity: 0.5; }
+.special-tag { font-size: 0.7rem; color: #f472b6; }
+.muted { color: #94a3b8; }
+.sanct-note { font-size: 0.85rem; color: #cbd5e1; margin: 0 0 10px; }

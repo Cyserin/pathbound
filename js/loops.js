@@ -102,11 +102,19 @@
   }
 
   // ---------- LEVELING ----------
+  // Returns true when this level-up raised the account's Role Mastery (= a new talent point).
   function levelUpPet(acc, pet) {
+    if (window.PetMastery) PetMastery.ensureAccount(acc);
     pet.level += 1;
     pet.maxHp += 12;
     pet.atk += 3;
-    pet.talentPoints += 1;
+    if (!window.PetMastery) return false;
+    PetMastery.addAttune(pet, 5);
+    if (pet.level > (acc.roleMastery[pet.role] || 0)) {
+      acc.roleMastery[pet.role] = pet.level;
+      return true;
+    }
+    return false;
   }
 
   function levelUpChar(acc, char) {
@@ -114,22 +122,43 @@
     char.talentPoints += 1;
   }
 
-  function grantPetXp(acc, pet, amount, reason = "Adventure") {
-    if (!pet || amount <= 0) return;
-    const bondBonus = pet.bond >= 80 ? 1.2 : 1.0;
+  // Adds XP to one pet. Returns { gained, leveled, masteryUp }.
+  function addPetXp(acc, pet, amount) {
     const owner = charOf(acc);
+    const bondBonus = pet.bond >= 80 ? 1.2 : 1.0;
     const packBonus = owner && owner.talents && owner.talents.bm_pack ? 1.25 : 1.0;
-    pet.xp += Math.round(amount * bondBonus * packBonus);
-    let leveled = false;
+    const catchUp = window.PetMastery ? PetMastery.catchUpMult(acc, pet) : 1;
+    const gained = Math.round(amount * bondBonus * packBonus * catchUp);
+    pet.xp += gained;
+    let leveled = 0, masteryUp = false;
     while (pet.xp >= petXpToNext(pet.level)) {
       pet.xp -= petXpToNext(pet.level);
-      levelUpPet(acc, pet);
-      leveled = true;
+      if (levelUpPet(acc, pet)) masteryUp = true;
+      leveled += 1;
     }
-    if (leveled) {
-      notify(acc, `🎉 ${pet.name} reached Level ${pet.level}!`, `HP +12, ATK +3, +1 Pet Talent Point (${reason})`, "#4ade80");
+    return { gained, leveled, masteryUp, catchUp };
+  }
+
+  // The active pet gets the full amount; resting Sanctuary pets share 20% of it
+  // (with their own catch-up bonus) so the whole team keeps up.
+  function grantPetXp(acc, pet, amount, reason = "Adventure", opts = {}) {
+    if (!pet || amount <= 0) return;
+    const res = addPetXp(acc, pet, amount);
+    if (res.leveled) {
+      const mastery = res.masteryUp ? ` +1 ${pet.role} Talent Point!` : "";
+      notify(acc, `🎉 ${pet.name} reached Level ${pet.level}!`, `HP +12, ATK +3.${mastery} (${reason})`, "#4ade80");
       window.pushRealmChat("System", `${pet.name} grew to Level ${pet.level}!`);
     }
+    if (opts.noShare || !window.PetMastery) return;
+    const active = getAccountActivePet(acc);
+    if (!active || active.uid !== pet.uid) return;
+    const grown = [];
+    acc.pets.forEach(p => {
+      if (p.uid === pet.uid) return;
+      const r = addPetXp(acc, p, amount * PetMastery.SANCTUARY_SHARE);
+      if (r.leveled) grown.push(`${p.name} → Lvl ${p.level}${r.masteryUp ? ` (+1 ${p.role} point)` : ""}`);
+    });
+    if (grown.length) notify(acc, "🏡 Sanctuary training paid off!", grown.join(" • "), "#a3e635");
   }
 
   function grantCharXp(acc, char, amount, reason = "Adventure") {
@@ -240,6 +269,8 @@
 
   // ---------- BATTLES ----------
   function battleVictory(acc, enemy) {
+    const winner = getAccountActivePet(acc);
+    if (window.PetMastery && winner) PetMastery.addAttune(winner, enemy.boss ? 20 : 10);
     const char = charOf(acc);
     const pet = getAccountActivePet(acc);
     const greedRanks = (char.talents.mc_greed || 0);
@@ -269,8 +300,9 @@
     }
     acc.petTreats -= 1;
     pet.bond = Math.min(100, pet.bond + 15);
-    showToast(`🍖 Fed ${pet.name}!`, `Bond is now ${pet.bond}/100 (+20% XP at 80+ Bond).`, "#fb923c");
-    grantPetXp(acc, pet, 20, "Starberry Treat");
+    if (window.PetMastery) PetMastery.addAttune(pet, 5);
+    showToast(`🍖 Fed ${pet.name}!`, `Bond is now ${pet.bond}/100 (+20% XP at 80+ Bond). Attunement ${pet.attune}%.`, "#fb923c");
+    grantPetXp(acc, pet, 20, "Starberry Treat", { noShare: true });
     syncUiAndSave();
   }
 

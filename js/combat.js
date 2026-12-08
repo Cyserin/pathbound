@@ -21,23 +21,40 @@ function safeArtHtml(art, label, species) {
 function rank(obj, id) { return (obj.talents && obj.talents[id]) || 0; }
 
 // All combat numbers for the player's side come from here.
-function computePlayerCombatStats(char, pet) {
+// Phase 5: pet bonuses come from the SHARED role talents (× this pet's attunement)
+// plus the pet's species trait — see js/petmastery.js.
+function computePlayerCombatStats(char, pet, acc) {
+  const fx = window.PetMastery ? PetMastery.effectsFor(acc || getActiveAccount(), pet) : {};
+  const v = k => fx[k] || 0;
   const bmClass = char.charClass === "Beastmaster" ? 1.15 : 1;
   const bond = 1 + 0.10 * rank(char, "bm_bond");
-  const hpMult = bmClass * bond * (1 + 0.20 * rank(pet, "tk_armor"));
-  const atkMult = bmClass * bond * (1 + 0.18 * (rank(pet, "ml_claw") + rank(pet, "rg_blast")));
-  const maxHp = Math.round(pet.maxHp * hpMult);
+  const maxHp = Math.round(pet.maxHp * bmClass * bond * (1 + v("hpPct")));
   return {
     maxHp,
-    atk: Math.round(pet.atk * atkMult + char.level),
-    critChance: 0.05 + 0.25 * rank(pet, "ml_crit"),
-    heavyMult: 1.75 * (1 + 0.15 * rank(char, "rn_focus")),
-    healAmt: Math.round(maxHp * 0.3 * (1 + 0.20 * rank(pet, "hl_mend"))),
-    regen: rank(pet, "hl_regen") ? Math.round(maxHp * 0.1) : 0,
-    guardAmt: Math.round(maxHp * 0.3),
-    guardReduce: rank(pet, "tk_taunt") ? 0.3 : 0,
-    captureBonus: 0.15 * rank(char, "bm_tame") + (char.charClass === "Beastmaster" ? 0.1 : 0)
+    atk: Math.round(pet.atk * bmClass * bond * (1 + v("atkPct")) + char.level),
+    critChance: Math.min(0.6, 0.05 + v("critPct")),
+    heavyMult: 1.75 * (1 + 0.15 * rank(char, "rn_focus")) * (1 + v("heavyPct")),
+    healAmt: Math.round(maxHp * 0.3 * (1 + v("healPct"))),
+    healCd: Math.max(1, COOLDOWNS.heal - Math.round(v("healCd"))),
+    regen: Math.round(maxHp * v("regenPct")),
+    guardAmt: Math.round(maxHp * 0.3 * (1 + v("guardPct"))),
+    guardReduce: Math.min(0.6, v("guardReduce")),
+    dmgTaken: Math.max(0.5, 1 + v("dmgTakenPct")),
+    dodge: Math.min(0.35, v("dodge")),
+    reflect: Math.min(0.5, v("reflectPct")),
+    lifesteal: Math.min(0.5, v("lifesteal")),
+    firstStrike: v("firstStrike"),
+    execute: v("executePct"),
+    doubleHit: Math.min(0.5, v("doubleHit")),
+    lastStand: v("lastStand") > 0,
+    captureBonus: 0.15 * rank(char, "bm_tame") + (char.charClass === "Beastmaster" ? 0.1 : 0) + v("captureBonus")
   };
+}
+
+function traitChip(species, role) {
+  if (!window.PetMastery) return "";
+  const t = PetMastery.traitFor(species, role);
+  return `<span class="trait-chip" title="${escapeHtml(t.desc)}">${t.icon} ${escapeHtml(t.name)}</span>`;
 }
 
 function pickWildCreature(char) {
@@ -66,8 +83,11 @@ window.startWildBattle = function (zoneLabel, forcedTemplate, forcedLevel, opts 
   const base = petStatsForLevel(template.role, enemyLevel);
   // Guardians (zone bosses): much tougher, can't be captured, and get angry at half HP.
   const boss = Boolean(opts.boss);
-  const enemyMaxHp = Math.round(base.maxHp * (boss ? 2.4 : 0.8));
-  const player = computePlayerCombatStats(char, pet);
+  // Wild creatures and Guardians use their species trait too.
+  const efx = window.PetMastery ? PetMastery.enemyEffects(template) : {};
+  const ev = k => efx[k] || 0;
+  const enemyMaxHp = Math.round(base.maxHp * (boss ? 2.4 : 0.8) * (1 + ev("hpPct")));
+  const player = computePlayerCombatStats(char, pet, acc);
 
   activeBattle = {
     zoneLabel,
@@ -79,7 +99,15 @@ window.startWildBattle = function (zoneLabel, forcedTemplate, forcedLevel, opts 
     isNewSpecies,
     enemyMaxHp,
     enemyHp: enemyMaxHp,
-    enemyAtk: Math.max(3, Math.round(base.atk * (boss ? 0.82 : 0.7))),
+    enemyAtk: Math.max(3, Math.round(base.atk * (boss ? 0.82 : 0.7) * (1 + ev("atkPct")))),
+    enemyFx: {
+      dodge: Math.min(0.3, ev("dodge")),
+      reflect: Math.min(0.3, ev("reflectPct")),
+      regen: Math.round(enemyMaxHp * ev("regenPct")),
+      dmgTaken: Math.max(0.6, 1 + ev("dmgTakenPct"))
+    },
+    firstHitDone: false,
+    lastStandUsed: false,
     boss,
     enraged: false,
     player,
@@ -165,6 +193,7 @@ function renderBattleModal() {
     <div>
       <h3>${escapeHtml(pet.name)}</h3>
       <p>Lvl ${pet.level} • ${pet.role} • ⚔️ ${b.player.atk}${shieldLabel}</p>
+      <p class="battle-traits">${traitChip(pet.species, pet.role)}${typeof pet.attune === "number" ? `<span class="trait-chip attune-chip" title="How strongly ${escapeHtml(pet.name)} uses your ${pet.role} talents">🔗 ${pet.attune}%</span>` : ""}</p>
       <div class="hp-bar-wrap"><div class="hp-bar player-hp" style="width:${pPct}%"></div></div>
       <small>HP: ${Math.max(0, b.playerHp)} / ${b.playerMaxHp} • 🔮 Orbs: ${acc.captureOrbs}</small>
     </div>`;
@@ -174,6 +203,7 @@ function renderBattleModal() {
     <div>
       <h3>${escapeHtml(b.enemyName)}</h3>
       <p>${b.boss ? `👑 Guardian Lvl ${b.enemyLevel}${b.enraged ? " • 😡 Enraged" : ""}` : `Wild Lvl ${b.enemyLevel}`} • ${b.enemyRole}${b.boss ? "" : speciesTag}</p>
+      <p class="battle-traits">${traitChip(b.template.species, b.template.role)}</p>
       <div class="hp-bar-wrap"><div class="hp-bar enemy-hp" style="width:${ePct}%"></div></div>
       <small>HP: ${Math.max(0, b.enemyHp)} / ${b.enemyMaxHp}</small>
     </div>`;
@@ -244,7 +274,7 @@ window.playerBattleAction = function (type, isAi = false) {
       const captured = createPet(b.template, acc.id, b.enemyLevel);
       acc.pets.push(captured);
       b.over = true;
-      const reward = Progression.battleVictory(acc, { name: b.enemyName, level: b.enemyLevel });
+      const reward = Progression.battleVictory(acc, { name: b.enemyName, level: b.enemyLevel, boss: false });
       b.log = `🎉 Captured ${b.enemyName}! It joined your Pet Sanctuary. +${reward.coins} coins, +${reward.xp} XP.`;
       renderBattleModal();
       return finishBattleAfterDelay("captured");
@@ -261,7 +291,7 @@ window.playerBattleAction = function (type, isAi = false) {
     if (b.cds.heal > 0) { b.busy = false; return; }
     const before = b.playerHp;
     b.playerHp = Math.min(b.playerMaxHp, b.playerHp + p.healAmt);
-    b.cds.heal = COOLDOWNS.heal;
+    b.cds.heal = p.healCd || COOLDOWNS.heal;
     b.log = `${prefix}${pet.name} healed for +${b.playerHp - before} HP!`;
     renderBattleModal();
     triggerCombatAnimation(playerSprite(), "anim-heal", `+${b.playerHp - before}`, "heal");
@@ -277,24 +307,56 @@ window.playerBattleAction = function (type, isAi = false) {
     const heavy = type === "heavy";
     if (heavy && b.cds.heavy > 0) { b.busy = false; return; }
     if (heavy) b.cds.heavy = COOLDOWNS.heavy;
-    const crit = Math.random() < p.critChance;
-    let dmg = Math.round(p.atk * (0.9 + Math.random() * 0.2) * (heavy ? p.heavyMult : 1) * (crit ? 1.5 : 1));
-    b.enemyHp -= dmg;
-    b.log = `${prefix}${pet.name} used ${heavy ? "Heavy Strike" : "Attack"} for ${dmg} damage${crit ? " — CRITICAL HIT!" : "!"}`;
-    renderBattleModal();
-    triggerCombatAnimation(playerSprite(), "anim-lunge-player", `-${dmg}${crit || heavy ? "!" : ""}`, crit || heavy ? "crit" : "damage");
-    setTimeout(() => triggerCombatAnimation(enemySprite(), "anim-hit", null, null), 120);
+    const ef = b.enemyFx || {};
+    const moveName = heavy ? "Heavy Strike" : "Attack";
+    if (ef.dodge && Math.random() < ef.dodge) {
+      b.log = `${prefix}${pet.name} used ${moveName} — but ${b.enemyName} dodged it!`;
+      renderBattleModal();
+      triggerCombatAnimation(playerSprite(), "anim-lunge-player", "MISS", "damage");
+    } else {
+      const crit = Math.random() < p.critChance;
+      let mult = (heavy ? p.heavyMult : 1) * (crit ? 1.5 : 1) * (ef.dmgTaken || 1);
+      const notes = [];
+      if (!b.firstHitDone && p.firstStrike) { mult *= 1 + p.firstStrike; notes.push("Opening hit"); }
+      if (p.execute && b.enemyHp / b.enemyMaxHp < 0.3) { mult *= 1 + p.execute; notes.push("Finisher"); }
+      b.firstHitDone = true;
+      let dmg = Math.max(1, Math.round(p.atk * (0.9 + Math.random() * 0.2) * mult));
+      let extra = 0;
+      if (p.doubleHit && Math.random() < p.doubleHit) {
+        extra = Math.max(1, Math.round(dmg * 0.6));
+        notes.push(`hit twice +${extra}`);
+      }
+      b.enemyHp -= dmg + extra;
+      b.log = `${prefix}${pet.name} used ${moveName} for ${dmg + extra} damage${crit ? " — CRITICAL HIT!" : "!"}${notes.length ? ` (${notes.join(", ")})` : ""}`;
+      if (p.lifesteal) {
+        const before = b.playerHp;
+        b.playerHp = Math.min(b.playerMaxHp, b.playerHp + Math.round((dmg + extra) * p.lifesteal));
+        if (b.playerHp > before) b.log += ` Drained +${b.playerHp - before} HP.`;
+      }
+      if (ef.reflect && b.enemyHp > 0) {
+        const back = Math.round((dmg + extra) * ef.reflect);
+        if (back > 0) {
+          b.playerHp = Math.max(1, b.playerHp - back);
+          b.log += ` ${b.enemyName}'s spikes bounce ${back} back!`;
+        }
+      }
+      renderBattleModal();
+      triggerCombatAnimation(playerSprite(), "anim-lunge-player", `-${dmg + extra}${crit || heavy || extra ? "!" : ""}`, crit || heavy || extra ? "crit" : "damage");
+      setTimeout(() => triggerCombatAnimation(enemySprite(), "anim-hit", null, null), 120);
+    }
   }
 
-  if (b.enemyHp <= 0) {
-    b.over = true;
-    const reward = Progression.battleVictory(acc, { name: b.enemyName, level: b.enemyLevel });
-    b.log += b.boss ? ` 👑 The Guardian is defeated! +${reward.coins} Pet Coins & +${reward.xp} XP!` : ` Victory! +${reward.coins} Pet Coins & +${reward.xp} XP!`;
-    renderBattleModal();
-    return finishBattleAfterDelay("won");
-  }
+  if (b.enemyHp <= 0) return winBattle(b, acc);
   enemyTurn(pet);
 };
+
+function winBattle(b, acc) {
+  b.over = true;
+  const reward = Progression.battleVictory(acc, { name: b.enemyName, level: b.enemyLevel, boss: b.boss });
+  b.log += b.boss ? ` 👑 The Guardian is defeated! +${reward.coins} Pet Coins & +${reward.xp} XP!` : ` Victory! +${reward.coins} Pet Coins & +${reward.xp} XP!`;
+  renderBattleModal();
+  finishBattleAfterDelay("won");
+}
 
 function enemyTurn(pet) {
   setTimeout(() => {
@@ -303,7 +365,8 @@ function enemyTurn(pet) {
     const p = b.player;
     triggerCombatAnimation(enemySprite(), "anim-lunge-enemy", null, null);
 
-    let incoming = Math.round(b.enemyAtk * (0.85 + Math.random() * 0.3));
+    const dodged = p.dodge && Math.random() < p.dodge;
+    let incoming = dodged ? 0 : Math.round(b.enemyAtk * (0.85 + Math.random() * 0.3) * (p.dmgTaken || 1));
     if (b.guardTurns > 0 && p.guardReduce) incoming = Math.round(incoming * (1 - p.guardReduce));
     let absorbed = 0;
     if (b.playerShield > 0) {
@@ -312,11 +375,28 @@ function enemyTurn(pet) {
       incoming -= absorbed;
     }
     b.playerHp -= incoming;
-    b.log += ` ${b.enemyName} hits for ${incoming}${absorbed ? ` (${absorbed} blocked)` : ""}.`;
+    b.log += dodged ? ` ${b.enemyName} attacks — ${pet.name} dodged!` : ` ${b.enemyName} hits for ${incoming}${absorbed ? ` (${absorbed} blocked)` : ""}.`;
 
+    if (p.lastStand && !b.lastStandUsed && b.playerHp <= 0) {
+      b.lastStandUsed = true;
+      b.playerHp = 1;
+      b.log += ` 🏰 LAST STAND! ${pet.name} refuses to fall!`;
+    }
+    if (p.reflect && !dodged) {
+      const back = Math.round((incoming + absorbed) * p.reflect);
+      if (back > 0) {
+        b.enemyHp -= back;
+        b.log += ` Thorns bounce ${back} back!`;
+      }
+    }
     if (p.regen && b.playerHp > 0) {
       b.playerHp = Math.min(b.playerMaxHp, b.playerHp + p.regen);
-      b.log += ` Renewing Aura +${p.regen} HP.`;
+      b.log += ` Regen +${p.regen} HP.`;
+    }
+    const ef = b.enemyFx || {};
+    if (ef.regen && b.enemyHp > 0 && b.enemyHp < b.enemyMaxHp) {
+      b.enemyHp = Math.min(b.enemyMaxHp, b.enemyHp + ef.regen);
+      b.log += ` ${b.enemyName} regenerates +${ef.regen}.`;
     }
 
     Object.keys(b.cds).forEach(k => { if (b.cds[k] > 0) b.cds[k] -= 1; });
@@ -324,7 +404,10 @@ function enemyTurn(pet) {
     b.busy = false;
 
     if (incoming > 0) triggerCombatAnimation(playerSprite(), "anim-hit", `-${incoming}`, "damage");
+    else if (dodged) triggerCombatAnimation(playerSprite(), "anim-shield", "DODGE", "shield");
     else if (absorbed > 0) triggerCombatAnimation(playerSprite(), "anim-shield", "BLOCKED", "shield");
+
+    if (b.enemyHp <= 0 && b.playerHp > 0) return winBattle(b, getActiveAccount());
 
     if (b.boss && !b.enraged && b.enemyHp > 0 && b.enemyHp / b.enemyMaxHp <= 0.5) {
       b.enraged = true;
@@ -334,6 +417,8 @@ function enemyTurn(pet) {
 
     if (b.playerHp <= 0) {
       b.over = true;
+      // Even a loss teaches a little.
+      if (window.PetMastery) { PetMastery.addAttune(pet, 4); saveState(); }
       b.log += b.boss
         ? ` ${pet.name} is worn out. Level up, train talents, and challenge the Guardian again!`
         : ` ${pet.name} is worn out and retreats to rest. Try again soon!`;

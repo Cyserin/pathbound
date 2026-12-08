@@ -230,24 +230,7 @@ const GAME_DATA = {
 
   choresToUnlockPath: 3,
 
-  petRoleTalents: {
-    Tank: [
-      { id: "tk_armor", name: "Iron Hide", max: 3, desc: "+20% Max HP & Armor per rank" },
-      { id: "tk_taunt", name: "Guardian Roar", max: 1, desc: "Reduces incoming damage by 30% for 2 turns" }
-    ],
-    Healer: [
-      { id: "hl_mend", name: "Soothing Light", max: 3, desc: "+20% Healing power per rank" },
-      { id: "hl_regen", name: "Renewing Aura", max: 1, desc: "Restores 10% HP automatically every turn" }
-    ],
-    Melee: [
-      { id: "ml_claw", name: "Savage Strike", max: 3, desc: "+18% Melee Attack per rank" },
-      { id: "ml_crit", name: "Ambush Frenzy", max: 1, desc: "+25% Critical Strike chance" }
-    ],
-    Ranged: [
-      { id: "rg_blast", name: "Arcane / Plasma Volley", max: 3, desc: "+18% Ranged Damage per rank" },
-      { id: "rg_volley", name: "Chain Ricochet", max: 1, desc: "Hits all enemies in multi-battles" }
-    ]
-  },
+  // Pet talents moved to js/petmastery.js (Phase 5: shared role trees + species traits).
 
   gearSets: [
     { id: "merchant_set", name: "Gilded Merchant", role: "Coin Gain", cost: 120, bonus2: "+20% Coins", bonus3: "15% Double Coin Proc" },

@@ -26,7 +26,6 @@ function renderTalentTrees() {
   const char = getActiveChar();
   const pet = getActivePet();
   const classDef = GAME_DATA.characterClasses[char.charClass] || GAME_DATA.characterClasses.Beastmaster;
-  const roleTalents = pet ? (GAME_DATA.petRoleTalents[pet.role] || GAME_DATA.petRoleTalents.Melee) : [];
 
   const charPanel = document.getElementById("char-talent-panel");
   charPanel.innerHTML = `
@@ -50,32 +49,97 @@ function renderTalentTrees() {
     </button>
   `;
 
+  renderPetTalentPanel(acc, pet);
+}
+
+// Phase 5: shared ROLE talent trees. Every pet of a role uses the same tree;
+// each pet's Attunement decides how strongly it uses it.
+let talentRoleView = null;
+function attuneBarHtml(pet) {
+  const a = typeof pet.attune === "number" ? pet.attune : 100;
+  return `<div class="attune-bar" title="Attunement ${a}%"><div style="width:${a}%"></div></div>`;
+}
+
+function renderPetTalentPanel(acc, pet) {
   const petPanel = document.getElementById("pet-talent-panel");
-  if (!pet) {
+  if (!pet || !window.PetMastery) {
     petPanel.innerHTML = "<h3>Pet Talents</h3><p><small>Hatch your egg to unlock pet talents!</small></p>";
     return;
   }
-  petPanel.innerHTML = `
-    <h3>${pet.name} — ${pet.role} Talents</h3>
-    <p><small>Role-specific bonuses for ${pet.name}</small></p>
-    <p style="margin:8px 0;"><strong>Unspent Points:</strong> ${pet.talentPoints}</p>
-    ${roleTalents.map(t => {
-      const rank = pet.talents[t.id] || 0;
+  PetMastery.ensureAccount(acc);
+  const ownedRoles = PetMastery.ROLES.filter(r => acc.pets.some(p => p.role === r));
+  if (!talentRoleView || !ownedRoles.includes(talentRoleView)) talentRoleView = pet.role;
+  const role = talentRoleView;
+  const tree = PetMastery.TREES[role];
+  const ranks = acc.roleTalents[role] || {};
+  const mastery = PetMastery.masteryLevel(acc, role);
+  const free = PetMastery.pointsFree(acc, role);
+  const rs = acc.roleResets[role];
+  const trait = PetMastery.traitFor(pet.species, pet.role);
+  const rolePets = acc.pets.filter(p => p.role === role);
+
+  const tabs = ownedRoles.map(r => `<button class="btn-small role-tab ${r === role ? "active" : ""}" onclick="viewRoleTalents('${r}')">${PetMastery.ROLE_ICONS[r]} ${r}${PetMastery.pointsFree(acc, r) ? ` <span class="pip">${PetMastery.pointsFree(acc, r)}</span>` : ""}</button>`).join("");
+
+  const tiers = [1, 2, 3].map(tier => {
+    const open = PetMastery.tierUnlocked(acc, role, tier);
+    const rows = tree.filter(t => t.tier === tier).map(t => {
+      const r = ranks[t.id] || 0;
+      const can = PetMastery.canSpend(acc, role, t.id);
       return `
-        <div class="talent-row">
+        <div class="talent-row ${open ? "" : "locked"}">
           <div>
-            <strong>${t.name}</strong> (${rank}/${t.max})<br />
+            <strong>${t.icon} ${t.name}</strong> (${r}/${t.max})${t.special ? ` <span class="special-tag" title="Works when a pet is ${PetMastery.SPECIAL_ATTUNE}%+ attuned">★ Special</span>` : ""}<br />
             <small>${t.desc}</small>
           </div>
-          <button class="btn-small" ${pet.talentPoints <= 0 || rank >= t.max ? "disabled" : ""} onclick="spendPetTalent('${t.id}', ${t.max})">+</button>
-        </div>
-      `;
-    }).join("")}
-    <button class="btn-small" onclick="resetPetTalents()">
-      ${pet.freeResets > 0 ? "🔄 Reset (1 Free Left)" : `🔄 Reset (${pet.resetCost} Coins)`}
+          <button class="btn-small" ${can ? "" : "disabled"} onclick="spendRoleTalent('${role}', '${t.id}')">+</button>
+        </div>`;
+    }).join("");
+    return `<div class="talent-tier"><div class="tier-label">${open ? `Tier ${tier}` : `🔒 Tier ${tier} — needs ${role} Mastery ${PetMastery.TIER_LEVELS[tier - 1]}`}</div>${rows}</div>`;
+  }).join("");
+
+  petPanel.innerHTML = `
+    <h3>🐾 Pet Talents — shared by role</h3>
+    <div class="role-tabs">${tabs}</div>
+    <div class="pet-talent-head">
+      <div>
+        <strong>${escapeHtml(pet.name)}</strong> <small>(${pet.role}, Lvl ${pet.level})</small><br />
+        <span class="trait-chip" title="${escapeHtml(trait.desc)}">${trait.icon} ${escapeHtml(trait.name)}</span>
+        <small>${escapeHtml(trait.desc)}</small>
+      </div>
+      <div class="attune-wrap">
+        <small>🔗 Attunement ${pet.attune}%</small>
+        ${attuneBarHtml(pet)}
+        <small class="muted">${pet.role === role ? `Talents work at ${pet.attune}% power. Win battles to raise it!` : `Your active pet is a ${pet.role}, so this tree isn't in use right now.`}</small>
+      </div>
+    </div>
+    <p style="margin:8px 0;"><strong>${PetMastery.ROLE_ICONS[role]} ${role} Mastery:</strong> ${mastery} • <strong>Points:</strong> ${free}
+      <br /><small class="muted">Mastery = your highest ${role} pet's level. Every ${role} pet you own (${rolePets.length}) shares these talents.</small></p>
+    ${tiers}
+    <button class="btn-small" onclick="resetRoleTalents('${role}')">
+      ${rs.free > 0 ? `🔄 Reset ${role} (1 Free Left)` : `🔄 Reset ${role} (${rs.cost} Coins)`}
     </button>
   `;
 }
+
+window.viewRoleTalents = function(role) {
+  talentRoleView = role;
+  renderPetTalentPanel(getActiveAccount(), getActivePet());
+};
+
+window.spendRoleTalent = function(role, id) {
+  const acc = getActiveAccount();
+  if (!PetMastery.spend(acc, role, id)) return;
+  saveState();
+  renderTalentTrees();
+};
+
+window.resetRoleTalents = function(role) {
+  const acc = getActiveAccount();
+  const res = PetMastery.reset(acc, role);
+  if (!res.ok) { if (res.reason !== "Nothing to reset.") alert(res.reason); return; }
+  saveState();
+  renderTalentTrees();
+};
 
 window.spendCharTalent = function(id, maxRank) {
   const char = getActiveChar();
@@ -111,40 +175,6 @@ window.resetCharTalents = function() {
   renderTalentTrees();
 };
 
-window.spendPetTalent = function(id, maxRank) {
-  const pet = getActivePet();
-  const cur = pet.talents[id] || 0;
-  if (pet.talentPoints <= 0 || cur >= maxRank) return;
-  pet.talents[id] = cur + 1;
-  pet.talentPoints -= 1;
-  saveState();
-  renderTalentTrees();
-};
-
-window.resetPetTalents = function() {
-  const acc = getActiveAccount();
-  const pet = getActivePet();
-  let spent = 0;
-  Object.values(pet.talents).forEach(r => spent += r);
-  if (spent === 0) return;
-
-  if (pet.freeResets > 0) {
-    pet.freeResets -= 1;
-  } else {
-    if (acc.coins < pet.resetCost) {
-      alert(`Need ${pet.resetCost} Pet Coins to reset pet talents.`);
-      return;
-    }
-    acc.coins -= pet.resetCost;
-    pet.resetCost = Math.min(500, pet.resetCost + 100);
-  }
-
-  pet.talentPoints += spent;
-  pet.talents = {};
-  saveState();
-  renderTalentTrees();
-};
-
 // 2. PET SANCTUARY & SIBLING TRADE
 function renderPetSanctuary() {
   const acc = getActiveAccount();
@@ -169,6 +199,12 @@ function renderPetSanctuary() {
         <h3>${escapeHtml(p.name)}</h3>
         <p><small>Lvl ${p.level} • ${p.role} • ${"★".repeat(p.stars)}</small></p>
         <p><small>❤️ ${p.maxHp} HP • ⚔️ ${p.atk} ATK</small></p>
+        ${window.PetMastery ? (() => {
+          const t = PetMastery.traitFor(p.species, p.role);
+          const cu = PetMastery.catchUpMult(acc, p);
+          return `<p><span class="trait-chip" title="${escapeHtml(t.desc)}">${t.icon} ${escapeHtml(t.name)}</span>${cu > 1 ? ` <span class="trait-chip catchup-chip" title="Behind your best pet — earns bonus XP">🚀 ${cu.toFixed(2).replace(/0$/, "")}× XP</span>` : ""}</p>
+            <div class="attune-line"><small>🔗 ${p.attune}%</small>${attuneBarHtml(p)}</div>`;
+        })() : ""}
         <div style="margin-top:8px; display:flex; gap:6px; justify-content:center; flex-wrap:wrap;">
           <button class="btn-small" onclick="equipPet('${p.uid}')">${isActive ? "✓ Active" : "Equip"}</button>
           ${siblingId ? `<button class="btn-small" onclick="tradePetToSibling('${p.uid}', '${siblingId}')">⇄ Trade</button>` : ""}
