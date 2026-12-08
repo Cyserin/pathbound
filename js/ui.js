@@ -31,6 +31,9 @@ function ensureDailyAndQuestState(acc) {
     if (!Array.isArray(acc.customQuests)) {
       acc.customQuests = [];
     }
+    if (typeof acc.allowanceUsd !== "number") acc.allowanceUsd = 0;
+    if (typeof acc.bonusAllowanceUsd !== "number") acc.bonusAllowanceUsd = 0;
+    if (!Array.isArray(acc.approvedHistory)) acc.approvedHistory = [];
   }
   if (typeof appState !== "undefined" && appState) {
     if (!Array.isArray(appState.pendingApprovals)) {
@@ -222,15 +225,19 @@ window.tradePetToSibling = function(uid, targetId) {
 function buildPendingApprovalsHtml() {
   const pending = Array.isArray(appState.pendingApprovals) ? appState.pendingApprovals : [];
   if (!pending.length) {
-    return "<p><small>No pending chores or quests to approve right now.</small></p>";
+    return "<p><small>No pending chores or bonus quests to approve right now.</small></p>";
   }
   return pending.map(item => {
-    const tag = item.isCustomQuest ? "🎯 Custom Quest" : "📅 Daily Chore";
+    const isBonus = Boolean(item.isCustomQuest);
+    const tag = isBonus ? "🌟 Bonus Quest" : "📅 Daily Chore";
+    const payLabel = isBonus
+      ? `+$${Number(item.usd || 0).toFixed(2)} Bonus`
+      : `+$${Number(item.usd || 0).toFixed(2)} Monthly`;
     return `
       <div class="row-item" style="margin-bottom:8px;">
         <div>
           <strong>${item.charName}</strong> (${tag}): ${item.title}<br />
-          <small>+$${Number(item.usd || 0).toFixed(2)} • +${item.coins || 0} Coins • +${item.xp || 0} XP</small>
+          <small>${payLabel} • +${item.coins || 0} Coins • +${item.xp || 0} XP</small>
         </div>
         <button class="btn-action" onclick="approveChore('${item.id}')">Approve</button>
       </div>
@@ -264,8 +271,8 @@ function renderChoreBoard() {
     return `
       <div class="row-item">
         <div>
-          <strong>${c.title}</strong> <small style="opacity:0.8;">(Daily)</small><br />
-          <small>+$${Number(c.usd || 0).toFixed(2)} Allowance • +${c.coins || 0} Coins • +${c.xp || 0} XP</small>
+          <strong>${c.title}</strong> <small style="opacity:0.8;">(Daily Monthly Allowance)</small><br />
+          <small>+$${Number(c.usd || 0).toFixed(2)} Monthly • +${c.coins || 0} Coins • +${c.xp || 0} XP</small>
         </div>
         <button class="btn-action" ${disabled ? "disabled" : ""} onclick="submitChore('${c.id}')">
           ${btnLabel}
@@ -277,14 +284,14 @@ function renderChoreBoard() {
   const activeQuests = acc.customQuests.filter(q => q.status === "active" || q.status === "pending");
   const questsHtml = activeQuests.length ? `
     <div style="margin-top:14px; padding-top:12px; border-top:1px solid var(--border-color, #334155);">
-      <h3 style="margin-bottom:8px;">🎯 Special GM Quests / Missions</h3>
+      <h3 style="margin-bottom:8px;">🌟 Bonus Quests / Missions (Bonus Allowance)</h3>
       ${activeQuests.map(q => {
         const isPending = q.status === "pending";
         return `
           <div class="row-item" style="margin-bottom:8px;">
             <div>
               <strong>${q.title}</strong><br />
-              <small>Reward: +$${Number(q.usd || 0).toFixed(2)} Allowance • +${q.coins || 0} Coins • +${q.xp || 0} XP</small>
+              <small>Bonus: +$${Number(q.usd || 0).toFixed(2)} Bonus Allowance • +${q.coins || 0} Coins • +${q.xp || 0} XP</small>
             </div>
             <button class="btn-action" ${isPending ? "disabled" : ""} onclick="submitCustomQuest('${q.id}')">
               ${isPending ? "Pending Approval" : "Complete Quest"}
@@ -302,7 +309,7 @@ function renderChoreBoard() {
     </div>
   ` : "";
 
-  list.innerHTML = `<p style="margin-bottom:8px;"><small>📅 Daily chores reset each day (${acc.dailyChoreDate}) so they can't be spammed repeatedly.</small></p>` + choresHtml + questsHtml + gmQueueSection;
+  list.innerHTML = `<p style="margin-bottom:8px;"><small>📅 Daily chores reset each day (${acc.dailyChoreDate}) • Monthly: $${acc.allowanceUsd.toFixed(2)} • Bonus: $${acc.bonusAllowanceUsd.toFixed(2)}</small></p>` + choresHtml + questsHtml + gmQueueSection;
 }
 
 window.submitChore = function(choreId) {
@@ -405,7 +412,7 @@ window.buySetPiece = function(setId, cost) {
   renderShop();
 };
 
-// 5. GM PANEL, CUSTOM QUEST DISPATCHER, PET FORGE, & ALLOWANCE STATEMENT
+// 5. GM PANEL, CUSTOM BONUS QUEST DISPATCHER, PET FORGE, & ALLOWANCE STATEMENT
 function ensureGMCustomQuestBox() {
   const acc = getActiveAccount();
   if (!acc || !acc.isGM) return;
@@ -422,8 +429,8 @@ function ensureGMCustomQuestBox() {
   box.style.paddingTop = "12px";
   box.style.borderTop = "1px solid var(--border-color, #334155)";
   box.innerHTML = `
-    <h3>🎯 Send Custom Quest / Mission</h3>
-    <p><small>Send a custom mission (like "Help your mom clean her car") with exact allowance & coins.</small></p>
+    <h3>🌟 Send Bonus Quest / Mission</h3>
+    <p><small>Sends a bonus mission (like "Help your mom clean her car") that pays into Bonus Allowance.</small></p>
     <form id="gm-custom-quest-form" class="stack-form" style="margin-top:8px; display:flex; flex-direction:column; gap:8px;">
       <input type="text" id="cq-title" placeholder='e.g., "Help your mom clean her car"' required />
       <select id="cq-recipient">
@@ -433,7 +440,7 @@ function ensureGMCustomQuestBox() {
       </select>
       <div style="display:flex; gap:8px; flex-wrap:wrap;">
         <label style="flex:1; font-size:12px;">
-          Allowance ($)
+          Bonus $
           <input type="number" id="cq-usd" step="0.25" min="0" value="1.00" style="width:100%;" />
         </label>
         <label style="flex:1; font-size:12px;">
@@ -445,7 +452,7 @@ function ensureGMCustomQuestBox() {
           <input type="number" id="cq-xp" step="5" min="0" value="50" style="width:100%;" />
         </label>
       </div>
-      <button type="submit" class="btn-action">🚀 Send Quest to Screen</button>
+      <button type="submit" class="btn-action">🚀 Send Bonus Quest to Screen</button>
     </form>
   `;
   leftPanel.appendChild(box);
@@ -483,7 +490,7 @@ function ensureGMCustomQuestBox() {
       const whoLabel = recipient === "both"
         ? "Daughter & Son"
         : (appState.accounts[recipient] ? appState.accounts[recipient].displayName : recipient);
-      window.pushRealmChat("Quest", `New Mission for ${whoLabel}: "${title}" (+$${usd.toFixed(2)}, +${coins} Coins)!`);
+      window.pushRealmChat("Bonus Quest", `New Mission for ${whoLabel}: "${title}" (+$${usd.toFixed(2)} Bonus, +${coins} Coins)!`);
     }
 
     saveState();
@@ -491,7 +498,7 @@ function ensureGMCustomQuestBox() {
     document.getElementById("cq-usd").value = "1.00";
     document.getElementById("cq-coins").value = "50";
     document.getElementById("cq-xp").value = "50";
-    alert(`Sent "${title}" to ${recipient === "both" ? "Daughter & Son" : appState.accounts[recipient].displayName}!`);
+    alert(`Sent bonus quest "${title}" to ${recipient === "both" ? "Daughter & Son" : appState.accounts[recipient].displayName}!`);
     renderChoreBoard();
   });
 }
@@ -559,32 +566,38 @@ window.approveChore = function(reqId) {
   const usdReward = Number(req.usd || 0);
   const coinsReward = Number(req.coins || 0);
   const xpReward = Number(req.xp || 0);
+  const isBonus = Boolean(req.isCustomQuest);
 
-  targetAcc.allowanceUsd = Number(((targetAcc.allowanceUsd || 0) + usdReward).toFixed(2));
+  if (isBonus) {
+    targetAcc.bonusAllowanceUsd = Number(((targetAcc.bonusAllowanceUsd || 0) + usdReward).toFixed(2));
+  } else {
+    targetAcc.allowanceUsd = Number(((targetAcc.allowanceUsd || 0) + usdReward).toFixed(2));
+  }
+
   targetAcc.coins = (targetAcc.coins || 0) + coinsReward;
   targetAcc.lootBoostUntil = Date.now() + 2 * 60 * 60 * 1000;
   targetChar.xp = (targetChar.xp || 0) + xpReward;
   if (targetPet) targetPet.xp = (targetPet.xp || 0) + xpReward;
 
-  if (req.isCustomQuest && req.customQuestId) {
+  if (isBonus && req.customQuestId) {
     const q = targetAcc.customQuests.find(item => item.id === req.customQuestId);
     if (q) q.status = "completed";
   } else if (req.choreId && !targetAcc.completedTodayChoreIds.includes(req.choreId)) {
     targetAcc.completedTodayChoreIds.push(req.choreId);
   }
 
-  targetAcc.approvedHistory = Array.isArray(targetAcc.approvedHistory) ? targetAcc.approvedHistory : [];
   targetAcc.approvedHistory.push({
     date: new Date().toLocaleDateString(),
-    title: req.isCustomQuest ? `[Quest] ${req.title}` : req.title,
-    usd: usdReward
+    title: isBonus ? `[Bonus Quest] ${req.title}` : `[Monthly Chore] ${req.title}`,
+    usd: usdReward,
+    bucket: isBonus ? "bonus" : "monthly"
   });
 
   if (typeof window.onPathboundChoreCompleted === "function" && appState && typeof appState.activeAccountId === "string") {
     const prevActiveId = appState.activeAccountId;
     appState.activeAccountId = req.accountId;
     try {
-      window.onPathboundChoreCompleted(req.title, coinsReward, usdReward);
+      window.onPathboundChoreCompleted(req.title, coinsReward, usdReward, { isBonusQuest: isBonus });
     } finally {
       appState.activeAccountId = prevActiveId;
     }
@@ -649,17 +662,28 @@ document.getElementById("btn-print-statement").addEventListener("click", () => {
   const area = document.getElementById("print-statement-area");
   const rowsHtml = ["daughter", "son"].map(id => {
     const acc = appState.accounts[id];
+    ensureDailyAndQuestState(acc);
+    const monthlyAmt = Number(acc.allowanceUsd || 0);
+    const bonusAmt = Number(acc.bonusAllowanceUsd || 0);
+    const totalAmt = monthlyAmt + bonusAmt;
+
     const items = acc.approvedHistory.length
-      ? acc.approvedHistory.map(h => `<li>${h.date}: ${h.title} ($${h.usd.toFixed(2)})</li>`).join("")
-      : "<li>No approved chores logged yet.</li>";
+      ? acc.approvedHistory.map(h => `<li>${h.date}: ${h.title} ($${Number(h.usd || 0).toFixed(2)})</li>`).join("")
+      : "<li>No approved chores or bonus quests logged yet.</li>";
+
     return `
-      <h3>${acc.displayName} — Total Allowance Due: $${acc.allowanceUsd.toFixed(2)}</h3>
+      <h3>${acc.displayName}</h3>
+      <p>
+        <strong>Monthly Allowance:</strong> $${monthlyAmt.toFixed(2)}<br />
+        <strong>Bonus Allowance:</strong> $${bonusAmt.toFixed(2)}<br />
+        <strong>Total Payout:</strong> $${totalAmt.toFixed(2)}
+      </p>
       <ul>${items}</ul>
     `;
   }).join("<hr />");
 
   area.innerHTML = `
-    <h2>Pathbound — Monthly Allowance Statement</h2>
+    <h2>Pathbound — Allowance & Bonus Statement</h2>
     <p>Generated: ${new Date().toLocaleDateString()}</p>
     <hr />
     ${rowsHtml}
