@@ -528,7 +528,7 @@
       // Off-screen portals / Guardian / Waystone stick to the rim as direction hints.
       const rim = Math.hypot(mx - W / 2, my - H / 2);
       if (rim > R - 8) {
-        if (!(follow && (m.kind === "portal" || m.kind === "guardian" || m.kind === "waystone" || m.kind === "spire"))) return;
+        if (!(m.pin || (follow && (m.kind === "portal" || m.kind === "guardian" || m.kind === "waystone" || m.kind === "spire")))) return;
         mx = W / 2 + (mx - W / 2) * (R - 8) / rim; my = H / 2 + (my - H / 2) * (R - 8) / rim;
       }
       if (m.kind === "wild") { ctx.fillStyle = "#f87171"; ctx.beginPath(); ctx.arc(mx, my, 2, 0, 7); ctx.fill(); return; }

@@ -676,6 +676,10 @@ document.getElementById("btn-gm-journey-skip").addEventListener("click", () => {
 document.getElementById("btn-gm-journey-reset").addEventListener("click", () => { if (window.Journey) Journey.gmReset(); });
 document.getElementById("btn-gm-bounties").addEventListener("click", () => { if (window.Journey) Journey.gmFinishBounties(); });
 document.getElementById("btn-gm-bounties-new").addEventListener("click", () => { if (window.Journey) Journey.gmNewBounties(); });
+// Phase 11: side quests + first-time tips.
+document.getElementById("btn-gm-side-finish").addEventListener("click", () => { if (window.SideQuests) SideQuests.gmFinish(); });
+document.getElementById("btn-gm-side-reset").addEventListener("click", () => { if (window.SideQuests) SideQuests.gmReset(); });
+document.getElementById("btn-gm-tips-reset").addEventListener("click", () => { if (window.Tips) Tips.gmReset(); });
 
 document.getElementById("btn-gm-rift").addEventListener("click", () => {
   appState.crossoverActive = !appState.crossoverActive;
@@ -771,6 +775,9 @@ window.Playtest = (function () {
     bounties: () => tool(() => { if (window.Journey) Journey.gmFinishBounties(); }),
     keys: () => tool(() => { if (window.Spire) Spire.gmRefillKeys(); }),
     reveal: () => tool(() => { if (window.Explore) Explore.gmRevealZone(); }),
+    side: () => tool(() => { if (window.SideQuests) SideQuests.gmFinish(); }),
+    sideReset: () => tool(() => { if (window.SideQuests) SideQuests.gmReset(); }),
+    tips: () => tool(() => { if (window.Tips) Tips.gmReset(); }),
     path: () => tool(acc => {
       // Skip the tutorial straight to the Path Stone (handy for re-testing Paths).
       if (acc.onboarding.stage === "tutorial") { acc.onboarding.stage = "pathWait"; if (window.Onboarding) Onboarding.refresh(); showPathboundToast("🧪 Tutorial skipped", "Go touch the Path Stone.", "#a78bfa"); }
@@ -801,6 +808,7 @@ window.Playtest = (function () {
         ${btn("coins", "🪙 +500 Coins")}${btn("level", "⬆️ +1 Hero & Pet Level")}${btn("supplies", "🎒 Orbs, Treats & Shards")}
         ${btn("skip", "🧭 Skip Journey Step")}${btn("bounties", "📋 Finish Bounties")}${btn("keys", "🗝️ Refill Spire Keys")}
         ${btn("reveal", "🗺️ Reveal This Zone's Map")}${btn("path", "🐣 Skip Tutorial → Path Stone")}
+        ${btn("side", "📜 Finish Side Quest Steps")}${btn("sideReset", "📜 Reset Side Quests")}${btn("tips", "💡 Show Tips Again")}
       </div>
       <hr />
       <div class="pt-tools">

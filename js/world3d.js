@@ -417,6 +417,7 @@ let cullFrame = 0;
 function buildThemeWorld() {
   if (!scene) return;
   if (window.Explore) Explore.beforeRebuild();
+  if (window.SideQuests) SideQuests.reset();
   placedSpots = [];
   if (terrainGroup) scene.remove(terrainGroup);
   if (particleSystem) { scene.remove(particleSystem.points); particleSystem = null; }
@@ -638,7 +639,7 @@ function buildHubZone(themeName, zone) {
 
     createWorldSignpost(3.5, 0, 5.5, "BEAST TRIAL", 0xef4444, "#450a0a", "#f87171");
     createWorldSignpost(-5.5, 0, -2.5, "BASTION FOES", 0xef4444, "#450a0a", "#f87171");
-    createWorldSignpost(5.5, 0, -7.5, "SANCTUM FOES", 0xef4444, "#450a0a", "#f87171");
+    createWorldSignpost(9.6, 0, -6.2, "SANCTUM FOES", 0xef4444, "#450a0a", "#f87171");
     createWorldSignpost(-5.8, 0, 4.5, "GOLD VEIN", 0xeab308, "#422006", "#facc15");
     createWorldSignpost(7.8, 0, 6.5, "ORB SHRINE", 0x38bdf8, "#082f49", "#38bdf8");
 
@@ -653,6 +654,8 @@ function buildHubZone(themeName, zone) {
   }
   // Phase 9: every hub town has a guide (Journey quests) and a Bounty Board.
   if (window.Journey) Journey.buildHub(themeName);
+  // Phase 11: townsfolk side quests (+ their lost items).
+  if (window.SideQuests) SideQuests.buildHub(themeName);
 
 }
 
@@ -2690,6 +2693,7 @@ function openChestObject(obj) {
 
 window.onWildBattleEnded = function (outcome) {
   battleCooldownUntil = Date.now() + 2500;
+  if (window.Tips) Tips.onBattleEnd(outcome, window.lastBattleInfo);
   if (window.Spire && Spire.isPending()) {
     Spire.onBattleEnded(outcome);
     refreshSpireGateState();
@@ -2788,7 +2792,7 @@ function checkInteractions() {
   let best = null, bestDist = Infinity;
   for (const obj of interactiveObjects) {
     const data = obj.userData || {};
-    const range = data.type === "npc" ? 2.8 : data.type === "wild" ? 2.4 : data.type === "portal" ? 3.2 : data.type === "guardian" ? 4.2 : data.type === "spire" ? 3.6 : (data.type === "camp" || data.type === "shrine") ? 3.4 : 2.6;
+    const range = data.type === "npc" ? 2.8 : data.type === "wild" ? 2.4 : data.type === "portal" ? 3.2 : data.type === "guardian" ? 4.2 : data.type === "spire" ? 3.6 : (data.type === "camp" || data.type === "shrine") ? 3.4 : data.type === "lostitem" ? 2.4 : 2.6;
     const dist = Math.hypot(playerMesh.position.x - obj.position.x, playerMesh.position.z - obj.position.z);
     if (dist < range && dist < bestDist) {
       if (data.type === "resource" && data.nextAvailableAt && now < data.nextAvailableAt) continue;
@@ -2828,6 +2832,10 @@ function checkInteractions() {
       prompt = Journey.boardPrompt();
     } else if (data.type === "npc" && data.id === "guide" && window.Journey) {
       prompt = Journey.npcPrompt(data);
+    } else if (data.type === "npc" && data.role && window.SideQuests) {
+      prompt = SideQuests.prompt(data);
+    } else if (data.type === "lostitem") {
+      prompt = `${key} Pick up the ${data.icon} ${data.label}`;
     } else if (data.type === "guardian") {
       const g = data.zone.guardian;
       const pet = getActivePet();
@@ -2875,6 +2883,13 @@ function checkInteractions() {
       clearMovementInputs();
       facePlayerToward(best.position);
       Journey.talk();
+    } else if (data.type === "npc" && data.role && window.SideQuests) {
+      clearMovementInputs();
+      facePlayerToward(best.position);
+      SideQuests.talk(data.role);
+    } else if (data.type === "lostitem" && window.SideQuests) {
+      clearMovementInputs();
+      SideQuests.pickUp(data);
     } else if (data.type === "spire") {
       clearMovementInputs();
       if (window.Spire) {
@@ -3041,11 +3056,16 @@ function updateMinimap() {
     if (d.type === "resource") markers.push({ kind: "node", x: o.position.x, z: o.position.z, orb: d.kind === "orb", ready: !(d.nextAvailableAt && Date.now() < d.nextAvailableAt) });
     else if (d.type === "nest") markers.push({ kind: "poi", x: o.position.x, z: o.position.z, icon: "🥚" });
     else if (d.type === "pathstone") markers.push({ kind: "poi", x: o.position.x, z: o.position.z, icon: "🔮" });
+    else if (d.type === "npc" && d.role && window.SideQuests) {
+      const mi = SideQuests.minimapIcon(d);
+      if (mi) markers.push({ kind: "poi", x: o.position.x, z: o.position.z, icon: mi.icon, pin: mi.pin });
+    }
     else if (d.type === "npc") markers.push({ kind: "poi", x: o.position.x, z: o.position.z, icon: d.id === "guide" && window.Journey && !((Journey.current(getActiveAccount(), getActiveChar()) || {}).kind === "talk") ? "🧭" : "❗" });
     else if (d.type === "bounty") markers.push({ kind: "poi", x: o.position.x, z: o.position.z, icon: "📋" });
   });
   wildCreatures.forEach(c => { if (c.alive) markers.push({ kind: "wild", x: c.mesh.position.x, z: c.mesh.position.z }); });
   if (window.Explore) markers.push(...Explore.minimapMarkers(playerMesh.position.x, playerMesh.position.z));
+  if (window.SideQuests) markers.push(...SideQuests.minimapMarkers());
   Zones.drawMinimap({ zone: currentZone, x: playerMesh.position.x, z: playerMesh.position.z, yaw: playerYaw, markers });
 }
 
@@ -3055,6 +3075,7 @@ function animate() {
   updatePlayer(dt);
   if (playerHero) playerHero.update(dt);
   npcHeroes.forEach(h => h.update(dt));
+  if (window.SideQuests) SideQuests.tick(dt);
   if (window.Creatures) Creatures.update(dt);
   // While the battle window is up the world sits behind it, so draw it less often
   // (easier on tablets running two 3D views).

@@ -85,7 +85,8 @@
     return MILESTONES.find(m => m.floor === floor) || (floor > MILESTONES[MILESTONES.length - 1].floor ? { ...ENDLESS_MILESTONE, floor } : null);
   }
   function titleById(id) {
-    return MILESTONES.find(m => m.id === id) || (window.SpireShop ? SpireShop.TITLES.find(t => t.id === id) : null) || null;
+    return MILESTONES.find(m => m.id === id) || (window.SpireShop ? SpireShop.TITLES.find(t => t.id === id) : null)
+      || (window.SideQuests ? SideQuests.TITLES.find(t => t.id === id) : null) || null;
   }
   function titleText(char) {
     const t = char && char.spire && titleById(char.spire.title);

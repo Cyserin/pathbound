@@ -247,6 +247,8 @@ window.Journey = (() => {
     const zone = data.zoneId && window.Zones ? Zones.ZONES[data.zoneId] : null;
     // Bounties first (they can complete the "all 3 bounties" journey step).
     bountyEvent(acc, char, type, data, zone);
+    // Phase 11: townsfolk side quests count the same events.
+    if (window.SideQuests) SideQuests.event(type, data);
     const s = current(acc, char);
     if (s && COUNTER_KINDS.includes(s.kind)) {
       let hit = false;
@@ -511,6 +513,7 @@ window.Journey = (() => {
     const bc = bountyCounts(acc, char);
     const v = vars(char.theme, { name: char.name });
     const bountyLine = bc ? `<div class="qt-bounty">📋 Bounties ${bc.done}/${bc.total}${bc.claimable ? ` • <b>${bc.claimable} to claim!</b>` : ""}</div>` : "";
+    const sideLine = window.SideQuests ? SideQuests.trackerLine(acc, char) : "";
     tracker.classList.remove("hidden");
     tracker.classList.add("journey");
     tracker.classList.toggle("min", trackerMin);
@@ -525,9 +528,9 @@ window.Journey = (() => {
          <div class="qt-label">Journey • Chapter ${s.ch}: ${chapter ? chapter.name : ""}</div>
          <div class="qt-title">${esc(fill(s.title, v))}</div>
          ${prog && prog.max > 1 ? `<div class="qt-bar"><div style="width:${(prog.cur / prog.max) * 100}%"></div></div><div class="qt-count">${prog.cur}/${prog.max}</div>` : ""}
-         <div class="qt-hint">${esc(fill(s.hint, v))}</div>${bountyLine}`
+         <div class="qt-hint">${esc(fill(s.hint, v))}</div>${bountyLine}${sideLine}`
       : `<button class="qt-toggle" title="Make smaller" onclick="event.stopPropagation();Journey.toggleTracker()">–</button>
-         <div class="qt-label">Journey complete ✔</div>${bountyLine || `<div class="qt-hint">Explore, fill your Journal, and climb higher!</div>`}`;
+         <div class="qt-label">Journey complete ✔</div>${bountyLine || `<div class="qt-hint">Explore, fill your Journal, and climb higher!</div>`}${sideLine}`;
   }
   function toggleTracker() {
     trackerMin = !trackerMin;
@@ -594,7 +597,8 @@ window.Journey = (() => {
       const finished = j.done || c.id < curCh;
       return `<div class="jr-chapter ${finished ? "finished" : ""}"><div class="jr-ch-title">Chapter ${c.id}: ${c.name}${finished ? " ✔" : ""}</div><ul>${rows}</ul></div>`;
     }).join("");
-    return `<p class="map-note">${g.icon} <b>${g.name}</b> in ${esc(v.t1)} guides your Journey. Each step pays a reward and some XP — and some steps finish on their own once you've done them.</p>${chapters}`;
+    const side = window.SideQuests ? SideQuests.journalHtml(acc, char) : "";
+    return `<p class="map-note">${g.icon} <b>${g.name}</b> in ${esc(v.t1)} guides your Journey. Each step pays a reward and some XP — and some steps finish on their own once you've done them.</p>${side}${chapters}`;
   }
 
   function bountiesHtml(acc, char) {

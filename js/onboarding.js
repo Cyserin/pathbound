@@ -178,12 +178,17 @@ window.Onboarding = (() => {
     const overlay = el("hatch-overlay");
     overlay.classList.remove("hidden");
     overlay.dataset.phase = "wobble";
+    if (window.Creatures && Creatures.portrait) Creatures.portrait("Hatchling"); // warm up the picture
     el("hatch-name-row").classList.add("hidden");
     el("hatch-title").textContent = "Your egg is hatching...";
     setTimeout(() => { overlay.dataset.phase = "crack"; }, 1600);
     setTimeout(() => {
       overlay.dataset.phase = "hatched";
       el("hatch-title").textContent = "🐣 A Hatchling is born!";
+      // Phase 11: show the real Hatchling (3D portrait) instead of the 🐣 emoji.
+      const baby = document.querySelector("#hatch-overlay .hatch-baby");
+      const pic = window.Creatures && Creatures.portraitHtml ? Creatures.portraitHtml("Hatchling", "🐣", "Hatchling") : null;
+      if (baby && pic) baby.innerHTML = pic;
       el("hatch-name-row").classList.remove("hidden");
       el("hatch-name").value = "";
       el("hatch-name").focus();

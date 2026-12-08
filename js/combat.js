@@ -153,6 +153,8 @@ window.startWildBattle = function (zoneLabel, forcedTemplate, forcedLevel, opts 
   document.getElementById("modal-battle").classList.remove("hidden");
   renderBattleModal();
   if (window.BattleStage) BattleStage.open(pet, template, { boss });
+  // Phase 11: first-time battle coach (how to battle / Guardians / Elites).
+  if (window.Tips) Tips.onBattleStart(activeBattle);
   scheduleAutonomousTurn();
 };
 
@@ -238,14 +240,15 @@ function renderBattleModal() {
   const dis = cond => (off || cond) ? "disabled" : "";
   const canCapture = !b.boss && !b.spire && b.enemyHp / b.enemyMaxHp <= CAPTURE_HP_THRESHOLD;
   document.getElementById("battle-actions").innerHTML = `
-    <button class="btn-action" ${dis(false)} onclick="playerBattleAction('attack')">⚔️ Attack</button>
-    <button class="btn-action" ${dis(b.cds.heavy > 0)} onclick="playerBattleAction('heavy')">💥 ${cdLabel(b, "heavy", "Heavy Strike")}</button>
-    <button class="btn-action" ${dis(b.cds.heal > 0)} onclick="playerBattleAction('heal')">💚 ${cdLabel(b, "heal", "Heal")}</button>
-    <button class="btn-action" ${dis(b.cds.guard > 0)} onclick="playerBattleAction('guard')">🛡️ ${cdLabel(b, "guard", "Guard")}</button>
-    ${b.spire ? `<button class="btn-action" disabled>🗼 Spire foes can't be captured</button>` : b.boss ? `<button class="btn-action" disabled>👑 Can't capture Guardians</button>` : `<button class="btn-action" ${dis(!canCapture)} onclick="playerBattleAction('capture')">🔮 Capture (${acc.captureOrbs})</button>
+    <button class="btn-action" ${dis(false)} data-act="attack" onclick="playerBattleAction('attack')">⚔️ Attack</button>
+    <button class="btn-action" ${dis(b.cds.heavy > 0)} data-act="heavy" onclick="playerBattleAction('heavy')">💥 ${cdLabel(b, "heavy", "Heavy Strike")}</button>
+    <button class="btn-action" ${dis(b.cds.heal > 0)} data-act="heal" onclick="playerBattleAction('heal')">💚 ${cdLabel(b, "heal", "Heal")}</button>
+    <button class="btn-action" ${dis(b.cds.guard > 0)} data-act="guard" onclick="playerBattleAction('guard')">🛡️ ${cdLabel(b, "guard", "Guard")}</button>
+    ${b.spire ? `<button class="btn-action" disabled>🗼 Spire foes can't be captured</button>` : b.boss ? `<button class="btn-action" disabled>👑 Can't capture Guardians</button>` : `<button class="btn-action" ${dis(!canCapture)} data-act="capture" onclick="playerBattleAction('capture')">🔮 Capture (${acc.captureOrbs})</button>
     <button class="btn-small" ${b.over ? "disabled" : ""} onclick="buyCaptureOrbInBattle()">+Orb (25c)</button>`}
     <button class="btn-small" ${b.over ? "disabled" : ""} onclick="toggleAutoAi()">🤖 Auto: ${autoAiEnabled ? "ON" : "OFF"}</button>
   `;
+  if (window.Tips) Tips.decorate(b);
 }
 
 function triggerCombatAnimation(targetEl, animClass, popupText, popupType) {

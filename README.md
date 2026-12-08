@@ -17,6 +17,8 @@ A 3D pet-collecting exploration game where real-life chores earn allowance, coin
 - `js/loops.js` — XP, levels, loot, chore streaks, evolution
 - `js/journey.js` — Journey quests (hub guides), Daily Bounties, Creature Journal
 - `js/explore.js` — hidden places, campfire fast travel, shrines, fog-of-war map & exploration rewards
+- `js/sidequests.js` — townsfolk side quests in each hub town, lost items, ❗/❓ quest marks, 🎯 guide arrow
+- `js/tips.js` — first-battle coach (❓ Help in battle), glowing move hints, first-time tips
 - `js/ui.js` — talents, pets, chores, shop, GM tools, 🧪 Playtest (play as a kid)
 
 The game must be opened from a web address (GitHub Pages, or a local server),

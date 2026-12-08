@@ -334,7 +334,16 @@
     const pet = getActivePet();
     if (!acc || !pet) return;
     const next = EVOLUTION_TIERS.find(t => t.stars === pet.stars + 1);
-    if (!next) return showToast("Max Star Rank!", `${pet.name} is already a 5★ Mythic!`, "#f472b6");
+    if (!next) {
+      // Phase 11: at 5★ the button points to Ascension on the Sanctuary card.
+      const asc = window.Ascension ? Ascension.next(pet) : null;
+      if (asc) {
+        const m = document.getElementById("modal-pets");
+        if (m) { m.classList.remove("hidden"); if (window.onModalOpened) window.onModalOpened("modal-pets"); }
+        return showToast("✦ Ascension", pet.level >= asc.level ? `${pet.name} is ready! Tap ✦ Ascend on its Sanctuary card.` : `${pet.name} can Ascend at Lvl ${asc.level} — the ✦ button is on its Sanctuary card.`, "#f0abfc");
+      }
+      return showToast("Max Star Rank!", `${pet.name} is already a 5★ Mythic!`, "#f472b6");
+    }
     if (pet.level < next.minLevel) {
       return showToast("Level Too Low", `${pet.name} needs Level ${next.minLevel} to become ${next.stars}★ ${next.title}.`, "#f87171");
     }
