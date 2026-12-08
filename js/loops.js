@@ -1,4 +1,6 @@
-// Pathbound Progression Loops: Chore Streaks, Pet Bonding/Evolution, & Tiered Loot Tables
+// Pathbound Progression — the ONE place XP, levels, loot, streaks, bonding and
+// evolution happen. Every function takes the account it acts on, so the GM can
+// approve a chore on his computer and the reward lands on the right kid.
 
 (function () {
   const LOOT_TABLE = [
@@ -10,135 +12,160 @@
   ];
 
   const EVOLUTION_TIERS = [
-    { stars: 1, title: "Hatchling", minLevel: 1, shardCost: 0, statMult: 1.0 },
-    { stars: 2, title: "Companion", minLevel: 3, shardCost: 2, statMult: 1.15 },
-    { stars: 3, title: "Vanguard", minLevel: 6, shardCost: 5, statMult: 1.32 },
-    { stars: 4, title: "Champion", minLevel: 10, shardCost: 10, statMult: 1.55 },
-    { stars: 5, title: "Mythic", minLevel: 15, shardCost: 18, statMult: 1.85 }
+    { stars: 1, title: "Hatchling", minLevel: 1, shardCost: 0 },
+    { stars: 2, title: "Companion", minLevel: 3, shardCost: 2 },
+    { stars: 3, title: "Vanguard", minLevel: 6, shardCost: 5 },
+    { stars: 4, title: "Champion", minLevel: 10, shardCost: 10 },
+    { stars: 5, title: "Mythic", minLevel: 15, shardCost: 18 }
   ];
 
-  let lastBattleRewardAt = 0;
-  let lastChoreRewardAt = 0;
+  const PITY_THRESHOLD = 4;      // 4 dry rolls in a row → guaranteed Star Shard
+  const LOOT_BOOST_MS = 2 * 60 * 60 * 1000; // 2x loot for 2h after an approved chore
 
-  function ensureAccountLoopFields(acc) {
-    if (!acc) return null;
-    acc.coins = typeof acc.coins === "number" ? acc.coins : 0;
-    acc.captureOrbs = typeof acc.captureOrbs === "number" ? acc.captureOrbs : 3;
-    acc.petTreats = typeof acc.petTreats === "number" ? acc.petTreats : 2;
-    acc.starShards = typeof acc.starShards === "number" ? acc.starShards : 0;
-    acc.choreStreak = typeof acc.choreStreak === "number" ? acc.choreStreak : 0;
-    acc.totalChoresDone = typeof acc.totalChoresDone === "number" ? acc.totalChoresDone : 0;
-    acc.allowanceUsd = typeof acc.allowanceUsd === "number" ? acc.allowanceUsd : 0;
-    acc.bonusAllowanceUsd = typeof acc.bonusAllowanceUsd === "number" ? acc.bonusAllowanceUsd : 0;
-    acc.dryLootStreak = typeof acc.dryLootStreak === "number" ? acc.dryLootStreak : 0;
-    acc.lootLog = Array.isArray(acc.lootLog) ? acc.lootLog : [];
-    return acc;
+  const charXpToNext = level => level * 100;
+  const petXpToNext = level => level * 50;
+
+  function dayKey(date = new Date()) {
+    const y = date.getFullYear();
+    const m = String(date.getMonth() + 1).padStart(2, "0");
+    const d = String(date.getDate()).padStart(2, "0");
+    return `${y}-${m}-${d}`;
+  }
+  window.getTodayDateKey = () => dayKey();
+
+  function yesterdayKey() {
+    const d = new Date();
+    d.setDate(d.getDate() - 1);
+    return dayKey(d);
   }
 
-  function ensurePetLoopFields(pet) {
-    if (!pet) return null;
-    pet.level = typeof pet.level === "number" ? pet.level : 1;
-    pet.xp = typeof pet.xp === "number" ? pet.xp : 0;
-    pet.bond = typeof pet.bond === "number" ? pet.bond : 20;
-    pet.stars = typeof pet.stars === "number" ? pet.stars : 1;
-    pet.atk = typeof pet.atk === "number" ? pet.atk : 12;
-    pet.hp = typeof pet.hp === "number" ? pet.hp : 60;
-    pet.maxHp = typeof pet.maxHp === "number" ? pet.maxHp : 60;
-    return pet;
-  }
-
-  function showPathboundToast(title, subtitle, accentColor = "#facc15") {
+  // ---------- TOASTS & NOTIFICATIONS ----------
+  function showToast(title, subtitle, accentColor = "#facc15") {
     let stack = document.getElementById("pb-toast-stack");
     if (!stack) {
       stack = document.createElement("div");
       stack.id = "pb-toast-stack";
-      stack.style.cssText = [
-        "position:fixed",
-        "top:74px",
-        "right:16px",
-        "display:flex",
-        "flex-direction:column",
-        "gap:8px",
-        "z-index:9999",
-        "pointer-events:none",
-        "max-width:300px"
-      ].join(";");
+      stack.style.cssText = "position:fixed;top:74px;right:16px;display:flex;flex-direction:column;gap:8px;z-index:9999;pointer-events:none;max-width:300px";
       document.body.appendChild(stack);
     }
-
     const card = document.createElement("div");
     card.style.cssText = [
       "background:rgba(15,23,42,0.94)",
       `border:1px solid ${accentColor}`,
-      "border-left:4px solid " + accentColor,
-      "color:#f8fafc",
-      "padding:10px 14px",
-      "border-radius:10px",
+      `border-left:4px solid ${accentColor}`,
+      "color:#f8fafc", "padding:10px 14px", "border-radius:10px",
       "box-shadow:0 10px 25px rgba(0,0,0,0.45)",
       "font-family:system-ui,-apple-system,sans-serif",
       "transition:opacity 0.45s ease, transform 0.45s ease",
-      "opacity:0",
-      "transform:translateX(16px)"
+      "opacity:0", "transform:translateX(16px)"
     ].join(";");
-
-    card.innerHTML = `
-      <div style="font-weight:700;font-size:13px;color:${accentColor};margin-bottom:2px;">${title}</div>
-      <div style="font-size:12px;color:#e2e8f0;line-height:1.35;">${subtitle}</div>
-    `;
+    const t = document.createElement("div");
+    t.style.cssText = `font-weight:700;font-size:13px;color:${accentColor};margin-bottom:2px;`;
+    t.textContent = title;
+    const s = document.createElement("div");
+    s.style.cssText = "font-size:12px;color:#e2e8f0;line-height:1.35;";
+    s.textContent = subtitle;
+    card.append(t, s);
     stack.appendChild(card);
-
-    requestAnimationFrame(() => {
-      card.style.opacity = "1";
-      card.style.transform = "translateX(0)";
-    });
-
+    requestAnimationFrame(() => { card.style.opacity = "1"; card.style.transform = "translateX(0)"; });
     setTimeout(() => {
       card.style.opacity = "0";
       card.style.transform = "translateX(16px)";
       setTimeout(() => card.remove(), 450);
     }, 7000);
   }
+  window.showPathboundToast = showToast;
+
+  // Shows a toast now if this account is the one playing; otherwise saves it so
+  // the kid sees it next time they log in ("Dad approved your chore!").
+  function notify(acc, title, subtitle, color) {
+    if (acc.id === currentUserId) {
+      showToast(title, subtitle, color);
+    } else {
+      acc.notifications.push({ title, subtitle, color });
+      if (acc.notifications.length > 15) acc.notifications.shift();
+    }
+  }
+
+  window.showPendingNotifications = function (acc) {
+    if (!acc || !acc.notifications.length) return;
+    const list = acc.notifications.splice(0);
+    list.forEach((n, i) => setTimeout(() => showToast(n.title, n.subtitle, n.color), 600 + i * 700));
+    saveState();
+  };
+
+  function charOf(acc) { return acc.characters[acc.activeSlotIndex]; }
 
   function syncUiAndSave() {
-    if (typeof window.renderHUD === "function") window.renderHUD();
-    if (typeof window.saveState === "function") window.saveState();
+    saveState();
     renderLoopDrawer();
   }
 
-  // --- 1. LOOT & REWARD ROLLER ---
-  window.rollPathboundLoot = function (sourceLabel = "Adventure", bonusRolls = 1) {
-    const rawAcc = typeof window.getActiveAccount === "function" ? window.getActiveAccount() : null;
-    const acc = ensureAccountLoopFields(rawAcc);
-    if (!acc) return [];
+  // ---------- LEVELING ----------
+  function levelUpPet(acc, pet) {
+    pet.level += 1;
+    pet.maxHp += 12;
+    pet.atk += 3;
+    pet.talentPoints += 1;
+  }
 
+  function levelUpChar(acc, char) {
+    char.level += 1;
+    char.talentPoints += 1;
+  }
+
+  function grantPetXp(acc, pet, amount, reason = "Adventure") {
+    if (!pet || amount <= 0) return;
+    const bondBonus = pet.bond >= 80 ? 1.2 : 1.0;
+    pet.xp += Math.round(amount * bondBonus);
+    let leveled = false;
+    while (pet.xp >= petXpToNext(pet.level)) {
+      pet.xp -= petXpToNext(pet.level);
+      levelUpPet(acc, pet);
+      leveled = true;
+    }
+    if (leveled) {
+      notify(acc, `🎉 ${pet.name} reached Level ${pet.level}!`, `HP +12, ATK +3, +1 Pet Talent Point (${reason})`, "#4ade80");
+      window.pushRealmChat("System", `${pet.name} grew to Level ${pet.level}!`);
+    }
+  }
+
+  function grantCharXp(acc, char, amount, reason = "Adventure") {
+    if (!char || amount <= 0) return;
+    char.xp += Math.round(amount);
+    let leveled = false;
+    while (char.xp >= charXpToNext(char.level)) {
+      char.xp -= charXpToNext(char.level);
+      levelUpChar(acc, char);
+      leveled = true;
+    }
+    if (leveled) {
+      notify(acc, `⭐ ${char.name} reached Level ${char.level}!`, `+1 Class Talent Point (${reason})`, "#facc15");
+      window.pushRealmChat("System", `${char.name} reached Level ${char.level}!`);
+    }
+  }
+
+  // ---------- LOOT ----------
+  function rollLoot(acc, sourceLabel = "Adventure", rolls = 1) {
+    if (Date.now() < acc.lootBoostUntil) rolls *= 2;
+    const totalWeight = LOOT_TABLE.reduce((sum, item) => sum + item.weight, 0);
     const drops = [];
-    for (let r = 0; r < bonusRolls; r++) {
-      let chosen = null;
-      if (acc.dryLootStreak >= 4) {
+
+    for (let r = 0; r < rolls; r++) {
+      let chosen;
+      if (acc.dryLootStreak >= PITY_THRESHOLD) {
         chosen = LOOT_TABLE.find(i => i.id === "shard");
         acc.dryLootStreak = 0;
       } else {
-        const totalWeight = LOOT_TABLE.reduce((sum, item) => sum + item.weight, 0);
         let roll = Math.random() * totalWeight;
-        for (const item of LOOT_TABLE) {
-          roll -= item.weight;
-          if (roll <= 0) {
-            chosen = item;
-            break;
-          }
-        }
-        chosen = chosen || LOOT_TABLE[0];
-        if (chosen.rarity === "Rare" || chosen.rarity === "Epic") {
-          acc.dryLootStreak = 0;
-        } else {
-          acc.dryLootStreak += 1;
-        }
+        chosen = LOOT_TABLE.find(item => (roll -= item.weight) <= 0) || LOOT_TABLE[0];
+        acc.dryLootStreak = (chosen.rarity === "Rare" || chosen.rarity === "Epic") ? 0 : acc.dryLootStreak + 1;
       }
 
-      if (chosen.coins) acc.coins += chosen.coins;
-      if (chosen.treats) acc.petTreats += chosen.treats;
-      if (chosen.orbs) acc.captureOrbs += chosen.orbs;
-      if (chosen.shards) acc.starShards += chosen.shards;
+      acc.coins += chosen.coins || 0;
+      acc.petTreats += chosen.treats || 0;
+      acc.captureOrbs += chosen.orbs || 0;
+      acc.starShards += chosen.shards || 0;
 
       drops.push(chosen);
       acc.lootLog.unshift({
@@ -148,276 +175,197 @@
       });
       if (acc.lootLog.length > 20) acc.lootLog.pop();
 
-      const borderHex = chosen.rarity === "Epic" ? "#f472b6" : (chosen.rarity === "Rare" ? "#38bdf8" : "#facc15");
-      showPathboundToast(
-        `${chosen.icon} ${chosen.rarity} Loot Drop!`,
-        `Found <strong>${chosen.name}</strong> from ${sourceLabel}.`,
-        borderHex
-      );
+      const color = chosen.rarity === "Epic" ? "#f472b6" : (chosen.rarity === "Rare" ? "#38bdf8" : "#facc15");
+      notify(acc, `${chosen.icon} ${chosen.rarity} Loot Drop!`, `Found ${chosen.name} from ${sourceLabel}.`, color);
     }
 
-    if (drops.length && typeof window.pushRealmChat === "function") {
-      const summary = drops.map(d => `${d.icon} ${d.name}`).join(", ");
-      window.pushRealmChat("Loot", `${acc.displayName || "Hero"} earned ${summary} (${sourceLabel})!`);
+    if (drops.length) {
+      const name = charOf(acc).name || acc.displayName;
+      window.pushRealmChat("Loot", `${name} earned ${drops.map(d => `${d.icon} ${d.name}`).join(", ")} (${sourceLabel})!`);
+    }
+    return drops;
+  }
+
+  // ---------- CHORES ----------
+  // reward = { title, coins, usd, xp, isBonusQuest }
+  function completeChore(acc, reward) {
+    const char = charOf(acc);
+    const pet = getAccountActivePet(acc);
+    const isBonus = Boolean(reward.isBonusQuest);
+
+    if (isBonus) acc.bonusAllowanceUsd = +(acc.bonusAllowanceUsd + reward.usd).toFixed(2);
+    else acc.allowanceUsd = +(acc.allowanceUsd + reward.usd).toFixed(2);
+    acc.coins += reward.coins;
+    acc.petTreats += 1;
+    acc.lootBoostUntil = Date.now() + LOOT_BOOST_MS;
+    acc.totalChoresDone += 1;
+
+    // Streak = consecutive DAYS with at least one approved chore.
+    const today = dayKey();
+    if (acc.lastChoreDay !== today) {
+      acc.choreStreak = acc.lastChoreDay === yesterdayKey() ? acc.choreStreak + 1 : 1;
+      acc.lastChoreDay = today;
+    }
+    const streakMult = acc.choreStreak >= 5 ? 2.0 : acc.choreStreak >= 3 ? 1.5 : acc.choreStreak >= 2 ? 1.25 : 1.0;
+
+    acc.approvedHistory.push({
+      date: new Date().toLocaleDateString(),
+      title: isBonus ? `[Bonus Quest] ${reward.title}` : `[Daily Chore] ${reward.title}`,
+      usd: reward.usd,
+      bucket: isBonus ? "bonus" : "monthly"
+    });
+
+    const usdText = reward.usd > 0 ? `+$${reward.usd.toFixed(2)} ${isBonus ? "Bonus" : "Monthly"}, ` : "";
+    notify(acc, `✅ Approved: ${reward.title}`,
+      `${usdText}+${reward.coins} Coins, +1 🍖 Treat • ${acc.choreStreak}-day streak (${streakMult}x XP) • 2x loot for 2 hours!`,
+      isBonus ? "#38bdf8" : "#4ade80");
+
+    grantCharXp(acc, char, reward.xp * streakMult, reward.title);
+    grantPetXp(acc, pet, reward.xp * streakMult, reward.title);
+
+    if (acc.totalChoresDone % 3 === 0) {
+      notify(acc, "🎁 3-Chore Milestone Chest!", "Rolling bonus loot rewards!", "#f472b6");
+      rollLoot(acc, "3-Chore Milestone Chest", 2);
     }
 
+    window.pushRealmChat(isBonus ? "Bonus Quest" : "Chores",
+      `${char.name} completed "${reward.title}" (${acc.choreStreak}-day streak)!`);
+    syncUiAndSave();
+  }
+
+  // ---------- BATTLES ----------
+  function battleVictory(acc, enemy) {
+    const char = charOf(acc);
+    const pet = getAccountActivePet(acc);
+    const greedRanks = (char.talents.mc_greed || 0);
+    const classMult = char.charClass === "Merchant" ? 1.25 : 1;
+    const coins = Math.round((20 + enemy.level * 5) * classMult * (1 + 0.15 * greedRanks));
+    const xp = 30 + enemy.level * 10;
+
+    acc.coins += coins;
+    pet.bond = Math.min(100, pet.bond + 4);
+    grantCharXp(acc, char, xp, `Defeated ${enemy.name}`);
+    grantPetXp(acc, pet, xp, `Defeated ${enemy.name}`);
+    rollLoot(acc, enemy.name, 1);
+    syncUiAndSave();
+    return { coins, xp };
+  }
+
+  // ---------- FEEDING & EVOLUTION ----------
+  function feedActivePet() {
+    const acc = getActiveAccount();
+    const pet = getActivePet();
+    if (!acc || !pet) return;
+    if (acc.petTreats <= 0) {
+      showToast("No Pet Treats Left", "Gather nodes, win battles, or finish chores to earn treats!", "#f87171");
+      return;
+    }
+    acc.petTreats -= 1;
+    pet.bond = Math.min(100, pet.bond + 15);
+    showToast(`🍖 Fed ${pet.name}!`, `Bond is now ${pet.bond}/100 (+20% XP at 80+ Bond).`, "#fb923c");
+    grantPetXp(acc, pet, 20, "Starberry Treat");
+    syncUiAndSave();
+  }
+
+  function evolveActivePet() {
+    const acc = getActiveAccount();
+    const pet = getActivePet();
+    if (!acc || !pet) return;
+    const next = EVOLUTION_TIERS.find(t => t.stars === pet.stars + 1);
+    if (!next) return showToast("Max Star Rank!", `${pet.name} is already a 5★ Mythic!`, "#f472b6");
+    if (pet.level < next.minLevel) {
+      return showToast("Level Too Low", `${pet.name} needs Level ${next.minLevel} to become ${next.stars}★ ${next.title}.`, "#f87171");
+    }
+    if (acc.starShards < next.shardCost) {
+      return showToast("Need More Star Shards", `Requires ${next.shardCost} ✨ (you have ${acc.starShards}).`, "#38bdf8");
+    }
+    acc.starShards -= next.shardCost;
+    pet.stars = next.stars;
+    pet.rankTitle = next.title;
+    pet.maxHp = Math.round(pet.maxHp * 1.18);
+    pet.atk = Math.round(pet.atk * 1.18);
+    showToast(`🌟 ${pet.name} evolved to ${pet.stars}★ ${next.title}!`, "Big stat boost unlocked!", "#f472b6");
+    window.pushRealmChat("Milestone", `${getActiveChar().name}'s ${pet.name} evolved into a ${pet.stars}★ ${next.title}!`);
+    syncUiAndSave();
+  }
+
+  // ---------- PUBLIC API ----------
+  window.Progression = {
+    grantPetXp, grantCharXp, levelUpPet, levelUpChar,
+    rollLoot, completeChore, battleVictory, notify,
+    petXpToNext, charXpToNext, dayKey
+  };
+
+  // Hooks used by world3d.js (gathering nodes) — act on whoever is playing.
+  window.rollPathboundLoot = (source = "Adventure", rolls = 1) => {
+    const acc = getActiveAccount();
+    if (!acc) return [];
+    const drops = rollLoot(acc, source, rolls);
     syncUiAndSave();
     return drops;
   };
-
-  // --- 2. PET BONDING, FEEDING & EVOLUTION ---
-  window.grantActivePetXp = function (xpAmount = 25, reason = "Trial") {
-    const rawAcc = typeof window.getActiveAccount === "function" ? window.getActiveAccount() : null;
-    if (!rawAcc) return;
-    const pet = ensurePetLoopFields(typeof window.getActivePet === "function" ? window.getActivePet() : null);
-    if (!pet) return;
-
-    const bondBonus = pet.bond >= 80 ? 1.2 : 1.0;
-    const gained = Math.round(xpAmount * bondBonus);
-    pet.xp += gained;
-
-    let leveledUp = false;
-    while (pet.xp >= pet.level * 50) {
-      pet.xp -= pet.level * 50;
-      pet.level += 1;
-      pet.maxHp += 12;
-      pet.hp = pet.maxHp;
-      pet.atk += 3;
-      leveledUp = true;
-    }
-
-    if (leveledUp) {
-      showPathboundToast(
-        `🎉 ${pet.name} Reached Level ${pet.level}!`,
-        `HP +12, ATK +3! (${reason})`,
-        "#4ade80"
-      );
-      if (typeof window.pushRealmChat === "function") {
-        window.pushRealmChat("System", `${pet.name} grew to Level ${pet.level}!`);
-      }
-    }
-
-    syncUiAndSave();
-  };
-
-  window.feedActivePetTreat = function () {
-    const rawAcc = typeof window.getActiveAccount === "function" ? window.getActiveAccount() : null;
-    const acc = ensureAccountLoopFields(rawAcc);
-    const pet = rawAcc ? ensurePetLoopFields(typeof window.getActivePet === "function" ? window.getActivePet() : null) : null;
-    if (!acc || !pet) return;
-
-    if (acc.petTreats <= 0) {
-      showPathboundToast("No Pet Treats Left", "Gather nodes, win trials, or finish chores to earn treats!", "#f87171");
-      return;
-    }
-
-    acc.petTreats -= 1;
-    pet.bond = Math.min(100, pet.bond + 15);
-    pet.hp = pet.maxHp;
-    window.grantActivePetXp(20, "Starberry Treat");
-
-    showPathboundToast(
-      `🍖 Fed ${pet.name}!`,
-      `Bond is now ${pet.bond}/100 (+20% XP bonus at 80+ Bond).`,
-      "#fb923c"
-    );
-    syncUiAndSave();
-  };
-
-  window.evolveActivePet = function () {
-    const rawAcc = typeof window.getActiveAccount === "function" ? window.getActiveAccount() : null;
-    const acc = ensureAccountLoopFields(rawAcc);
-    const pet = rawAcc ? ensurePetLoopFields(typeof window.getActivePet === "function" ? window.getActivePet() : null) : null;
-    if (!acc || !pet) return;
-
-    const nextTier = EVOLUTION_TIERS.find(t => t.stars === pet.stars + 1);
-    if (!nextTier) {
-      showPathboundToast("Max Star Rank!", `${pet.name} is already a 5-Star Mythic companion!`, "#f472b6");
-      return;
-    }
-
-    if (pet.level < nextTier.minLevel) {
-      showPathboundToast(
-        "Level Too Low",
-        `${pet.name} needs Level ${nextTier.minLevel} to evolve to ${nextTier.stars}★ ${nextTier.title}.`,
-        "#f87171"
-      );
-      return;
-    }
-
-    if (acc.starShards < nextTier.shardCost) {
-      showPathboundToast(
-        "Need More Star Shards",
-        `Requires ${nextTier.shardCost} ✨ Star Shards (you have ${acc.starShards}).`,
-        "#38bdf8"
-      );
-      return;
-    }
-
-    acc.starShards -= nextTier.shardCost;
-    pet.stars = nextTier.stars;
-    pet.rankTitle = nextTier.title;
-    pet.maxHp = Math.round(pet.maxHp * 1.18);
-    pet.hp = pet.maxHp;
-    pet.atk = Math.round(pet.atk * 1.18);
-
-    showPathboundToast(
-      `🌟 ${pet.name} Evolved to ${pet.stars}★ ${nextTier.title}!`,
-      `Massive stat boost unlocked!`,
-      "#f472b6"
-    );
-    if (typeof window.pushRealmChat === "function") {
-      window.pushRealmChat("Milestone", `${acc.displayName || "Hero"}'s ${pet.name} evolved into a ${pet.stars}★ ${nextTier.title}!`);
-    }
-    syncUiAndSave();
-  };
-
-  // --- 3. CHORE STREAKS & MILESTONE CHESTS ---
-  window.completeChoreWithStreak = function (choreName = "Daily Chore", baseCoins = 0, allowanceDelta = 0, options = {}) {
-    const now = Date.now();
-    if (now - lastChoreRewardAt < 1200) return;
-    lastChoreRewardAt = now;
-
-    const acc = ensureAccountLoopFields(typeof window.getActiveAccount === "function" ? window.getActiveAccount() : null);
+  window.grantActivePetXp = (amount = 25, reason = "Adventure") => {
+    const acc = getActiveAccount();
     if (!acc) return;
-
-    acc.choreStreak += 1;
-    acc.totalChoresDone += 1;
-
-    const isBonusQuest = Boolean(options && options.isBonusQuest);
-    const streakMult = acc.choreStreak >= 5 ? 2.0 : (acc.choreStreak >= 3 ? 1.5 : (acc.choreStreak >= 2 ? 1.25 : 1.0));
-    acc.petTreats += 1;
-
-    const bucketLabel = isBonusQuest ? "Bonus Allowance" : "Monthly Allowance";
-    const amtText = allowanceDelta > 0 ? `+$${Number(allowanceDelta).toFixed(2)} ${bucketLabel}, ` : "";
-    const coinText = baseCoins > 0 ? `+${Math.round(baseCoins)} Coins, ` : "";
-
-    showPathboundToast(
-      `✅ Approved: ${choreName}`,
-      `${amtText}${coinText}+1 🍖 Treat (${acc.choreStreak}x Streak / ${streakMult}x XP)!`,
-      isBonusQuest ? "#38bdf8" : "#4ade80"
-    );
-
-    window.grantActivePetXp(Math.round(25 * streakMult), `${isBonusQuest ? "Quest" : "Chore"}: ${choreName}`);
-
-    if (acc.totalChoresDone % 3 === 0) {
-      showPathboundToast(
-        "🎁 3-Chore Milestone Chest Unlocked!",
-        "Rolling 2 bonus loot rewards!",
-        "#f472b6"
-      );
-      window.rollPathboundLoot("3-Chore Milestone Chest", 2);
-    }
-
-    if (typeof window.pushRealmChat === "function") {
-      window.pushRealmChat(
-        isBonusQuest ? "Bonus Quest" : "Chores",
-        `${acc.displayName || "Hero"} completed "${choreName}" (${acc.choreStreak}x streak)!`
-      );
-    }
-
+    grantPetXp(acc, getActivePet(), amount, reason);
     syncUiAndSave();
   };
+  window.feedActivePetTreat = feedActivePet;
+  window.evolveActivePet = evolveActivePet;
 
-  // --- 4. BATTLE VICTORY & CHORE HOOK ENTRYPOINTS ---
-  window.onPathboundBattleVictory = function (enemyLabel = "Wild Beast Trial", rolls = 1, petXp = 25) {
-    const now = Date.now();
-    if (now - lastBattleRewardAt < 1200) return;
-    lastBattleRewardAt = now;
-
-    const acc = ensureAccountLoopFields(typeof window.getActiveAccount === "function" ? window.getActiveAccount() : null);
-    if (!acc) return;
-
-    const pet = ensurePetLoopFields(typeof window.getActivePet === "function" ? window.getActivePet() : null);
-    if (pet) {
-      pet.bond = Math.min(100, pet.bond + 4);
-    }
-
-    window.rollPathboundLoot(enemyLabel, rolls);
-    window.grantActivePetXp(petXp, enemyLabel);
-  };
-
-  window.onPathboundChoreCompleted = function (choreName = "Daily Chore", baseCoins = 0, allowanceDelta = 0, options = {}) {
-    window.completeChoreWithStreak(choreName, baseCoins, allowanceDelta, options);
-  };
-
-  // --- 5. FLOATING COMPANION & LOOT QUICK-PANEL ---
+  // ---------- FLOATING COMPANION PANEL ----------
   function renderLoopDrawer() {
     const panel = document.getElementById("pb-companion-panel");
     if (!panel) return;
-
-    const rawAcc = typeof window.getActiveAccount === "function" ? window.getActiveAccount() : null;
-    if (!rawAcc) {
-      panel.style.display = "none";
-      return;
-    }
-
-    const acc = ensureAccountLoopFields(rawAcc);
-    const pet = ensurePetLoopFields(typeof window.getActivePet === "function" ? window.getActivePet() : null);
-    if (!acc || !pet) {
-      panel.style.display = "none";
-      return;
-    }
+    const acc = getActiveAccount();
+    const pet = getActivePet();
+    if (!acc || !pet) { panel.style.display = "none"; return; }
 
     panel.style.display = "block";
     const starsStr = "★".repeat(pet.stars) + "☆".repeat(Math.max(0, 5 - pet.stars));
-    const nextTier = EVOLUTION_TIERS.find(t => t.stars === pet.stars + 1);
-    const evoText = nextTier
-      ? `Evolve (${nextTier.shardCost}✨ / Lvl ${nextTier.minLevel})`
-      : "Max Rank";
+    const next = EVOLUTION_TIERS.find(t => t.stars === pet.stars + 1);
+    const evoText = next ? `Evolve (${next.shardCost}✨ / Lvl ${next.minLevel})` : "Max Rank";
+    const xpPct = Math.min(100, (pet.xp / petXpToNext(pet.level)) * 100);
 
-    const recentDrops = acc.lootLog.slice(0, 2);
-    const dropsHtml = recentDrops.length
-      ? recentDrops.map(d => `<div style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">• ${d.item} <span style="color:#94a3b8;">(${d.source})</span></div>`).join("")
-      : `<div style="color:#94a3b8;">• No drops yet — gather nodes, win trials, or unlock chests!</div>`;
+    const recent = acc.lootLog.slice(0, 2);
+    const dropsHtml = recent.length
+      ? recent.map(d => `<div style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">• ${escapeHtml(d.item)} <span style="color:#94a3b8;">(${escapeHtml(d.source)})</span></div>`).join("")
+      : `<div style="color:#94a3b8;">• No drops yet — gather nodes, win battles, or unlock chests!</div>`;
 
-    panel.innerHTML = `
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
-        <strong style="color:#facc15;font-size:13px;">${pet.name} • Lvl ${pet.level}</strong>
-        <span style="color:#f472b6;font-size:12px;letter-spacing:1px;">${starsStr}</span>
-      </div>
-      <div style="font-size:11px;color:#cbd5e1;margin-bottom:6px;">
-        Bond: <strong>${pet.bond}/100</strong> • 🍖 ${acc.petTreats} • ✨ ${acc.starShards} • 🔥 ${acc.choreStreak}x
-      </div>
+    const allowanceRow = acc.isGM ? "" : `
       <div style="font-size:11px;color:#93c5fd;margin-bottom:6px;">
         Monthly: <strong>$${acc.allowanceUsd.toFixed(2)}</strong> • Bonus: <strong>$${acc.bonusAllowanceUsd.toFixed(2)}</strong>
+      </div>`;
+
+    panel.innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
+        <strong style="color:#facc15;font-size:13px;">${escapeHtml(pet.name)} • Lvl ${pet.level}</strong>
+        <span style="color:#f472b6;font-size:12px;letter-spacing:1px;">${starsStr}</span>
       </div>
+      <div style="height:5px;background:#1e293b;border-radius:4px;overflow:hidden;margin-bottom:6px;">
+        <div style="height:100%;width:${xpPct}%;background:#4ade80;"></div>
+      </div>
+      <div style="font-size:11px;color:#cbd5e1;margin-bottom:6px;">
+        Bond <strong>${pet.bond}/100</strong> • 🍖 ${acc.petTreats} • 🔮 ${acc.captureOrbs} • ✨ ${acc.starShards} • 🔥 ${acc.choreStreak}-day
+      </div>
+      ${allowanceRow}
       <div style="font-size:11px;color:#e2e8f0;background:rgba(30,41,59,0.75);border-radius:8px;padding:6px 8px;margin-bottom:8px;line-height:1.35;">
         <div style="font-weight:700;color:#fde047;margin-bottom:2px;">🎒 Recent Drops</div>
         ${dropsHtml}
       </div>
       <div style="display:flex;gap:6px;flex-wrap:wrap;">
-        <button onclick="feedActivePetTreat()" style="flex:1;padding:6px 8px;border-radius:8px;border:1px solid #fb923c;background:#431407;color:#fed7aa;font-size:11px;font-weight:700;cursor:pointer;">
-          🍖 Feed Treat
-        </button>
-        <button onclick="evolveActivePet()" style="flex:1;padding:6px 8px;border-radius:8px;border:1px solid #38bdf8;background:#082f49;color:#bae6fd;font-size:11px;font-weight:700;cursor:pointer;">
-          🌟 ${evoText}
-        </button>
+        <button onclick="feedActivePetTreat()" style="flex:1;padding:6px 8px;border-radius:8px;border:1px solid #fb923c;background:#431407;color:#fed7aa;font-size:11px;font-weight:700;cursor:pointer;">🍖 Feed Treat</button>
+        <button onclick="evolveActivePet()" style="flex:1;padding:6px 8px;border-radius:8px;border:1px solid #38bdf8;background:#082f49;color:#bae6fd;font-size:11px;font-weight:700;cursor:pointer;">🌟 ${evoText}</button>
       </div>
     `;
   }
+  window.refreshPathboundLoops = renderLoopDrawer;
 
   window.addEventListener("DOMContentLoaded", () => {
     const container = document.getElementById("world-container") || document.body;
     const panel = document.createElement("div");
     panel.id = "pb-companion-panel";
-    panel.style.cssText = [
-      "position:fixed",
-      "left:14px",
-      "bottom:14px",
-      "width:285px",
-      "background:rgba(15,23,42,0.9)",
-      "border:1px solid rgba(148,163,184,0.35)",
-      "border-radius:12px",
-      "padding:10px 12px",
-      "z-index:25",
-      "box-shadow:0 8px 24px rgba(0,0,0,0.45)",
-      "font-family:system-ui,-apple-system,sans-serif",
-      "display:none"
-    ].join(";");
+    panel.style.cssText = "position:fixed;left:14px;top:70px;width:285px;background:rgba(15,23,42,0.9);border:1px solid rgba(148,163,184,0.35);border-radius:12px;padding:10px 12px;z-index:25;box-shadow:0 8px 24px rgba(0,0,0,0.45);font-family:system-ui,-apple-system,sans-serif;display:none";
     container.appendChild(panel);
-    setTimeout(renderLoopDrawer, 450);
   });
-
-  window.refreshPathboundLoops = renderLoopDrawer;
 })();

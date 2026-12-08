@@ -10,35 +10,13 @@ window.onModalOpened = function(modalId) {
   if (modalId === "modal-gm") renderGMPanel();
 };
 
-function getTodayDateKey() {
-  const now = new Date();
-  const y = now.getFullYear();
-  const m = String(now.getMonth() + 1).padStart(2, "0");
-  const d = String(now.getDate()).padStart(2, "0");
-  return `${y}-${m}-${d}`;
-}
-
+// Rolls daily chores over at midnight (local time).
 function ensureDailyAndQuestState(acc) {
-  const today = getTodayDateKey();
-  if (acc) {
-    if (acc.dailyChoreDate !== today) {
-      acc.dailyChoreDate = today;
-      acc.completedTodayChoreIds = [];
-    }
-    if (!Array.isArray(acc.completedTodayChoreIds)) {
-      acc.completedTodayChoreIds = [];
-    }
-    if (!Array.isArray(acc.customQuests)) {
-      acc.customQuests = [];
-    }
-    if (typeof acc.allowanceUsd !== "number") acc.allowanceUsd = 0;
-    if (typeof acc.bonusAllowanceUsd !== "number") acc.bonusAllowanceUsd = 0;
-    if (!Array.isArray(acc.approvedHistory)) acc.approvedHistory = [];
-  }
-  if (typeof appState !== "undefined" && appState) {
-    if (!Array.isArray(appState.pendingApprovals)) {
-      appState.pendingApprovals = [];
-    }
+  if (!acc) return;
+  const today = window.getTodayDateKey();
+  if (acc.dailyChoreDate !== today) {
+    acc.dailyChoreDate = today;
+    acc.completedTodayChoreIds = [];
   }
 }
 
@@ -179,8 +157,9 @@ function renderPetSanctuary() {
     return `
       <div class="item-card">
         ${artHtml}
-        <h3>${p.name}</h3>
-        <p><small>Lvl ${p.level} • ${p.role}</small></p>
+        <h3>${escapeHtml(p.name)}</h3>
+        <p><small>Lvl ${p.level} • ${p.role} • ${"★".repeat(p.stars)}</small></p>
+        <p><small>❤️ ${p.maxHp} HP • ⚔️ ${p.atk} ATK</small></p>
         <div style="margin-top:8px; display:flex; gap:6px; justify-content:center; flex-wrap:wrap;">
           <button class="btn-small" onclick="equipPet('${p.uid}')">${isActive ? "✓ Active" : "Equip"}</button>
           ${siblingId ? `<button class="btn-small" onclick="tradePetToSibling('${p.uid}', '${siblingId}')">⇄ Trade</button>` : ""}
@@ -213,8 +192,9 @@ window.tradePetToSibling = function(uid, targetId) {
     acc.characters[acc.activeSlotIndex].activePetUid = acc.pets[0].uid;
   }
 
-  movedPet.uid = `${targetId}_pet_${Date.now()}`;
+  movedPet.uid = makeUid(`${targetId}_pet`);
   targetAcc.pets.push(movedPet);
+  Progression.notify(targetAcc, `🎁 New pet from ${getActiveChar().name}!`, `${movedPet.name} joined your Pet Sanctuary.`, "#f472b6");
   saveState();
   if (typeof createPetBillboard === "function") createPetBillboard(getActivePet());
   renderPetSanctuary();
@@ -236,7 +216,7 @@ function buildPendingApprovalsHtml() {
     return `
       <div class="row-item" style="margin-bottom:8px;">
         <div>
-          <strong>${item.charName}</strong> (${tag}): ${item.title}<br />
+          <strong>${escapeHtml(item.charName)}</strong> (${tag}): ${escapeHtml(item.title)}<br />
           <small>${payLabel} • +${item.coins || 0} Coins • +${item.xp || 0} XP</small>
         </div>
         <button class="btn-action" onclick="approveChore('${item.id}')">Approve</button>
@@ -271,7 +251,7 @@ function renderChoreBoard() {
     return `
       <div class="row-item">
         <div>
-          <strong>${c.title}</strong> <small style="opacity:0.8;">(Daily Monthly Allowance)</small><br />
+          <strong>${escapeHtml(c.title)}</strong> <small style="opacity:0.8;">(Daily)</small><br />
           <small>+$${Number(c.usd || 0).toFixed(2)} Monthly • +${c.coins || 0} Coins • +${c.xp || 0} XP</small>
         </div>
         <button class="btn-action" ${disabled ? "disabled" : ""} onclick="submitChore('${c.id}')">
@@ -290,7 +270,7 @@ function renderChoreBoard() {
         return `
           <div class="row-item" style="margin-bottom:8px;">
             <div>
-              <strong>${q.title}</strong><br />
+              <strong>${escapeHtml(q.title)}</strong><br />
               <small>Bonus: +$${Number(q.usd || 0).toFixed(2)} Bonus Allowance • +${q.coins || 0} Coins • +${q.xp || 0} XP</small>
             </div>
             <button class="btn-action" ${isPending ? "disabled" : ""} onclick="submitCustomQuest('${q.id}')">
@@ -331,10 +311,10 @@ window.submitChore = function(choreId) {
   );
   if (dup) return;
 
-  const activeChar = typeof getActiveChar === "function" ? getActiveChar() : (acc.characters && acc.characters[0]);
+  const activeChar = getActiveChar();
 
   appState.pendingApprovals.push({
-    id: `req_${Date.now()}_${Math.floor(Math.random() * 999)}`,
+    id: makeUid("req"),
     accountId: acc.id,
     charName: (activeChar && activeChar.name) || acc.displayName,
     choreId: chore.id,
@@ -357,10 +337,10 @@ window.submitCustomQuest = function(questId) {
   if (!quest || quest.status !== "active") return;
 
   quest.status = "pending";
-  const activeChar = typeof getActiveChar === "function" ? getActiveChar() : (acc.characters && acc.characters[0]);
+  const activeChar = getActiveChar();
 
   appState.pendingApprovals.push({
-    id: `req_q_${Date.now()}_${Math.floor(Math.random() * 999)}`,
+    id: makeUid("req_q"),
     accountId: acc.id,
     charName: (activeChar && activeChar.name) || acc.displayName,
     choreId: quest.id,
@@ -476,7 +456,7 @@ function ensureGMCustomQuestBox() {
       const targetAcc = appState.accounts[targetId];
       ensureDailyAndQuestState(targetAcc);
       targetAcc.customQuests.unshift({
-        id: `cq_${Date.now()}_${targetId}_${Math.floor(Math.random() * 999)}`,
+        id: makeUid(`cq_${targetId}`),
         title,
         usd,
         coins,
@@ -486,12 +466,10 @@ function ensureGMCustomQuestBox() {
       });
     });
 
-    if (typeof window.pushRealmChat === "function") {
-      const whoLabel = recipient === "both"
-        ? "Daughter & Son"
-        : (appState.accounts[recipient] ? appState.accounts[recipient].displayName : recipient);
-      window.pushRealmChat("Bonus Quest", `New Mission for ${whoLabel}: "${title}" (+$${usd.toFixed(2)} Bonus, +${coins} Coins)!`);
-    }
+    targets.forEach(targetId => Progression.notify(appState.accounts[targetId],
+      "🌟 New Bonus Quest!", `${title} (+$${usd.toFixed(2)} Bonus, +${coins} Coins)`, "#38bdf8"));
+    const whoLabel = recipient === "both" ? "Daughter & Son" : appState.accounts[recipient].displayName;
+    window.pushRealmChat("Bonus Quest", `New Mission for ${whoLabel}: "${title}" (+$${usd.toFixed(2)} Bonus, +${coins} Coins)!`, true);
 
     saveState();
     form.reset();
@@ -551,7 +529,6 @@ function renderGMPanel() {
 }
 
 window.approveChore = function(reqId) {
-  if (!Array.isArray(appState.pendingApprovals)) return;
   const idx = appState.pendingApprovals.findIndex(r => r.id === reqId);
   if (idx === -1) return;
   const [req] = appState.pendingApprovals.splice(idx, 1);
@@ -559,51 +536,26 @@ window.approveChore = function(reqId) {
   if (!targetAcc) return;
 
   ensureDailyAndQuestState(targetAcc);
-
-  const targetChar = targetAcc.characters[targetAcc.activeSlotIndex];
-  const targetPet = targetAcc.pets.find(p => p.uid === targetChar.activePetUid) || targetAcc.pets[0];
-
-  const usdReward = Number(req.usd || 0);
-  const coinsReward = Number(req.coins || 0);
-  const xpReward = Number(req.xp || 0);
   const isBonus = Boolean(req.isCustomQuest);
 
   if (isBonus) {
-    targetAcc.bonusAllowanceUsd = Number(((targetAcc.bonusAllowanceUsd || 0) + usdReward).toFixed(2));
-  } else {
-    targetAcc.allowanceUsd = Number(((targetAcc.allowanceUsd || 0) + usdReward).toFixed(2));
-  }
-
-  targetAcc.coins = (targetAcc.coins || 0) + coinsReward;
-  targetAcc.lootBoostUntil = Date.now() + 2 * 60 * 60 * 1000;
-  targetChar.xp = (targetChar.xp || 0) + xpReward;
-  if (targetPet) targetPet.xp = (targetPet.xp || 0) + xpReward;
-
-  if (isBonus && req.customQuestId) {
     const q = targetAcc.customQuests.find(item => item.id === req.customQuestId);
     if (q) q.status = "completed";
-  } else if (req.choreId && !targetAcc.completedTodayChoreIds.includes(req.choreId)) {
+  } else if (!targetAcc.completedTodayChoreIds.includes(req.choreId)) {
     targetAcc.completedTodayChoreIds.push(req.choreId);
   }
 
-  targetAcc.approvedHistory.push({
-    date: new Date().toLocaleDateString(),
-    title: isBonus ? `[Bonus Quest] ${req.title}` : `[Monthly Chore] ${req.title}`,
-    usd: usdReward,
-    bucket: isBonus ? "bonus" : "monthly"
+  Progression.completeChore(targetAcc, {
+    title: req.title,
+    usd: Number(req.usd) || 0,
+    coins: Number(req.coins) || 0,
+    xp: Number(req.xp) || 0,
+    isBonusQuest: isBonus
   });
 
-  if (typeof window.onPathboundChoreCompleted === "function" && appState && typeof appState.activeAccountId === "string") {
-    const prevActiveId = appState.activeAccountId;
-    appState.activeAccountId = req.accountId;
-    try {
-      window.onPathboundChoreCompleted(req.title, coinsReward, usdReward, { isBonusQuest: isBonus });
-    } finally {
-      appState.activeAccountId = prevActiveId;
-    }
+  if (targetAcc.id !== currentUserId) {
+    showPathboundToast(`✅ Approved for ${targetAcc.displayName}`, req.title, "#4ade80");
   }
-
-  saveState();
   renderGMPanel();
   renderChoreBoard();
 };
@@ -616,21 +568,10 @@ document.getElementById("gm-pet-forge-form").addEventListener("submit", e => {
   const recipientId = document.getElementById("forge-recipient").value;
 
   const targetAcc = appState.accounts[recipientId];
-  targetAcc.pets.push({
-    uid: `${recipientId}_pet_${Date.now()}`,
-    name,
-    species: name,
-    role,
-    art,
-    originTheme: "citadel",
-    level: 1,
-    xp: 0,
-    talentPoints: 1,
-    talents: {},
-    freeResets: 1,
-    resetCost: 100
-  });
-
+  targetAcc.pets.push(createPet({ name, species: name, role, art, originTheme: "citadel" }, recipientId));
+  if (recipientId !== currentUserId) {
+    Progression.notify(targetAcc, "🐉 A gift from Dad!", `${name} (${role}) joined your Pet Sanctuary.`, "#f472b6");
+  }
   saveState();
   e.target.reset();
   document.getElementById("forge-pet-art").value = "🐉";
@@ -643,13 +584,58 @@ document.getElementById("btn-gm-coins").addEventListener("click", () => {
 });
 
 document.getElementById("btn-gm-level").addEventListener("click", () => {
-  const char = getActiveChar();
-  const pet = getActivePet();
-  char.level += 1;
-  char.talentPoints += 1;
-  pet.level += 1;
-  pet.talentPoints += 1;
+  const acc = getActiveAccount();
+  Progression.levelUpChar(acc, getActiveChar());
+  Progression.levelUpPet(acc, getActivePet());
   saveState();
+  if (window.refreshPathboundLoops) window.refreshPathboundLoops();
+});
+
+document.getElementById("btn-gm-reset-chores").addEventListener("click", () => {
+  ["daughter", "son"].forEach(id => {
+    const acc = appState.accounts[id];
+    acc.completedTodayChoreIds = [];
+  });
+  appState.pendingApprovals = appState.pendingApprovals.filter(r => r.isCustomQuest);
+  saveState();
+  renderGMPanel();
+  showPathboundToast("Daily chores reset", "Both kids can submit today's chores again.", "#facc15");
+});
+
+document.getElementById("btn-gm-clear-quests").addEventListener("click", () => {
+  let removed = 0;
+  ["daughter", "son"].forEach(id => {
+    const acc = appState.accounts[id];
+    const before = acc.customQuests.length;
+    acc.customQuests = acc.customQuests.filter(q => q.status !== "completed");
+    removed += before - acc.customQuests.length;
+  });
+  saveState();
+  showPathboundToast("Bonus quests cleaned up", `Removed ${removed} finished quest(s).`, "#facc15");
+});
+
+document.getElementById("btn-mark-paid").addEventListener("click", () => {
+  const lines = ["daughter", "son"].map(id => {
+    const a = appState.accounts[id];
+    return `${a.displayName}: $${(a.allowanceUsd + a.bonusAllowanceUsd).toFixed(2)}`;
+  }).join("\n");
+  if (!confirm(`Mark these as paid and start a new month?\n\n${lines}\n\nPrint the statement first if you want a copy.`)) return;
+  ["daughter", "son"].forEach(id => {
+    const a = appState.accounts[id];
+    a.payouts.push({
+      date: new Date().toLocaleDateString(),
+      monthly: a.allowanceUsd,
+      bonus: a.bonusAllowanceUsd,
+      items: a.approvedHistory.length
+    });
+    Progression.notify(a, "💵 Allowance paid!",
+      `Dad paid out $${(a.allowanceUsd + a.bonusAllowanceUsd).toFixed(2)}. New month starts now!`, "#4ade80");
+    a.allowanceUsd = 0;
+    a.bonusAllowanceUsd = 0;
+    a.approvedHistory = [];
+  });
+  saveState();
+  showPathboundToast("New month started", "Balances reset to $0.00. Past payouts are saved.", "#4ade80");
 });
 
 document.getElementById("btn-gm-rift").addEventListener("click", () => {
@@ -668,7 +654,7 @@ document.getElementById("btn-print-statement").addEventListener("click", () => {
     const totalAmt = monthlyAmt + bonusAmt;
 
     const items = acc.approvedHistory.length
-      ? acc.approvedHistory.map(h => `<li>${h.date}: ${h.title} ($${Number(h.usd || 0).toFixed(2)})</li>`).join("")
+      ? acc.approvedHistory.map(h => `<li>${escapeHtml(h.date)}: ${escapeHtml(h.title)} ($${Number(h.usd || 0).toFixed(2)})</li>`).join("")
       : "<li>No approved chores or bonus quests logged yet.</li>";
 
     return `

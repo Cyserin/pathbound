@@ -87,16 +87,11 @@
           <h3>Son</h3>
           <small>Starlight / Fablewood</small>
         </button>
-        <button class="profile-card gm-card" data-profile="parent">
+        <button class="profile-card gm-card hidden" data-profile="parent">
           <span class="p-icon">⚔️</span>
           <h3>Dad (GM / Dev)</h3>
           <small>Citadel of Valor • Sandbox</small>
         </button>
-      </div>
-      <div id="pin-prompt" class="pin-box hidden">
-        <label>Enter GM PIN (Default: 1234):</label>
-        <input type="password" id="gm-pin-input" maxlength="4" placeholder="1234" />
-        <button id="btn-verify-pin">Enter Citadel</button>
       </div>
     </div>
   </div>
@@ -195,11 +190,7 @@
 
         <div id="battle-log" class="battle-log-box">A wild critter blocks the path!</div>
 
-        <div class="battle-actions">
-          <button id="btn-battle-attack" class="btn-action">⚔️ Attack</button>
-          <button id="btn-battle-skill" class="btn-action">✨ Role Skill</button>
-          <button id="btn-battle-capture" class="btn-action">🔮 Capture</button>
-        </div>
+        <div id="battle-actions" class="battle-actions"></div>
       </div>
     </div>
   </div>
@@ -218,6 +209,7 @@
           <hr />
           <h3>📄 Monthly Allowance Paystub</h3>
           <button id="btn-print-statement" class="btn-action">🖨️ Print Monthly Allowance Statement</button>
+          <button id="btn-mark-paid" class="btn-small" style="margin-top:8px;">💵 Mark Paid &amp; Start New Month</button>
         </div>
         <div class="panel-box">
           <h3>🔨 Custom Pet Forge (Send to Kids)</h3>
@@ -242,6 +234,8 @@
           <button id="btn-gm-coins" class="btn-small">+500 Coins</button>
           <button id="btn-gm-level" class="btn-small">+1 Char &amp; Pet Level</button>
           <button id="btn-gm-rift" class="btn-small">Toggle Crossover Rift</button>
+          <button id="btn-gm-reset-chores" class="btn-small">Reset Today's Chores (Both Kids)</button>
+          <button id="btn-gm-clear-quests" class="btn-small">Clear Finished Bonus Quests</button>
         </div>
       </div>
     </div>

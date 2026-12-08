@@ -1,5 +1,11 @@
 const GAME_DATA = {
-  gmPin: "1234",
+  // Base combat stats per pet role at level 1. Each level adds +12 HP / +3 ATK.
+  roleStats: {
+    Tank:   { hp: 80, atk: 9 },
+    Healer: { hp: 65, atk: 10 },
+    Melee:  { hp: 60, atk: 13 },
+    Ranged: { hp: 55, atk: 14 }
+  },
 
   themes: {
     fablewood: {
@@ -133,3 +139,6 @@ const GAME_DATA = {
     { id: "c4", title: "Help Sort Family Inventory / Dishes", usd: 1.00, coins: 80, xp: 100 }
   ]
 };
+
+// `const` globals are not properties of window; other files read window.GAME_DATA.
+window.GAME_DATA = GAME_DATA;

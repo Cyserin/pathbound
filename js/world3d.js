@@ -1894,21 +1894,8 @@ function renderCharacterSlots() {
 window.switchCharacterSlot = function(index) {
   const acc = getActiveAccount();
   if (!acc.characters[index]) {
-    acc.characters[index] = {
-      slotId: index + 1,
-      name: acc.displayName + " (Alt)",
-      theme: acc.isGM ? "citadel" : (acc.characters[0].theme === "fablewood" ? "starlight" : "fablewood"),
-      charClass: "Merchant",
-      level: 1,
-      xp: 0,
-      talentPoints: 1,
-      talents: {},
-      freeResets: 1,
-      resetCost: 100,
-      activePetUid: acc.pets[0].uid,
-      equippedSets: {},
-      peltStyle: "wolf"
-    };
+    const altTheme = acc.isGM ? "citadel" : (acc.characters[0].theme === "fablewood" ? "starlight" : "fablewood");
+    acc.characters[index] = createCharacter(index, acc.displayName + " (Alt)", altTheme, "Merchant", acc.pets[0].uid);
   }
   acc.activeSlotIndex = index;
   saveState();
