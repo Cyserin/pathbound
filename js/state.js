@@ -322,9 +322,14 @@ function createPet(template, ownerId, level = 1) {
   };
 }
 
-function defaultAppearance(charClass) {
+function defaultAppearance(charClass, body) {
   const look = ((GAME_DATA.characterClasses[charClass] || {}).looks || ["Knight"])[0];
-  return { look, headgear: true, cape: true, gear: "none", tint: "#ffffff" };
+  const app = { look, headgear: true, cape: true, gear: "none", tint: "#ffffff" };
+  if (body && GAME_DATA.bodies[body]) {
+    app.body = body;
+    app.hair = GAME_DATA.bodies[body].defaultHair;
+  }
+  return app;
 }
 
 // Outfits a character may wear: their class outfits + anything bought in the Wardrobe.

@@ -13,7 +13,7 @@ const Creator = (() => {
     if (mode === "edit" && char) {
       draft = { name: char.name, charClass: char.charClass, appearance: { ...char.appearance } };
     } else {
-      draft = { name: "", charClass: "Beastmaster", appearance: defaultAppearance("Beastmaster") };
+      draft = { name: "", charClass: "Beastmaster", appearance: defaultAppearance("Beastmaster", "girl") };
     }
     el("creator-screen").classList.remove("hidden");
     el("creator-title").textContent = mode === "edit" ? "Change Your Look" : "Create Your Adventurer";
@@ -33,6 +33,7 @@ const Creator = (() => {
 
   // ---------- OPTION PANELS ----------
   function renderOptions() {
+    renderHeroOptions();
     const classes = GAME_DATA.characterClasses;
     el("creator-classes").innerHTML = Object.values(classes).map(c => `
       <button class="class-card ${draft.charClass === c.name ? "selected" : ""}" data-class="${c.name}">
@@ -87,6 +88,56 @@ const Creator = (() => {
       `<button class="swatch ${draft.appearance.tint === t ? "selected" : ""}" data-tint="${t}" style="background:${t}" title="${t === "#ffffff" ? "Original colors" : t}"></button>`).join("");
     el("creator-tints").querySelectorAll(".swatch").forEach(b => b.addEventListener("click", () => {
       draft.appearance.tint = b.dataset.tint;
+      renderOptions();
+      updatePreview();
+    }));
+  }
+
+  // Girl/boy, face (boys have a few), hairstyle and hair color.
+  function renderHeroOptions() {
+    const app = draft.appearance;
+    const body = HeroModels.bodyOf(app);
+    const faceId = HeroModels.faceOf(app);
+    const faces = Object.entries(GAME_DATA.faces).filter(([, f]) => f.body === body);
+
+    el("creator-body").innerHTML = Object.entries(GAME_DATA.bodies).map(([id, b]) =>
+      `<button class="chip ${body === id ? "selected" : ""}" data-body="${id}">${b.icon} ${b.label}</button>`).join("") +
+      (faces.length > 1 ? `<span class="chip-divider"></span>` + faces.map(([id, f]) =>
+        `<button class="chip ${faceId === id ? "selected" : ""}" data-face="${id}">${f.label}</button>`).join("") : "");
+    el("creator-body").querySelectorAll("[data-body]").forEach(b => b.addEventListener("click", () => {
+      if (b.dataset.body === body) return;
+      app.body = b.dataset.body;
+      delete app.face;
+      app.hair = GAME_DATA.bodies[app.body].defaultHair;
+      renderOptions();
+      updatePreview(true);
+    }));
+    el("creator-body").querySelectorAll("[data-face]").forEach(b => b.addEventListener("click", () => {
+      app.body = body;
+      app.face = b.dataset.face;
+      renderOptions();
+      updatePreview();
+    }));
+
+    const hair = GAME_DATA.hairStyles[app.hair] ? app.hair : "none";
+    el("creator-hair").innerHTML = Object.entries(GAME_DATA.hairStyles).map(([id, h]) => {
+      const label = id === "none" ? (faceId === "Rogue" ? "Bob" : "Short") : h.label;
+      return `<button class="chip ${hair === id ? "selected" : ""}" data-hair="${id}">${h.icon} ${label}</button>`;
+    }).join("");
+    el("creator-hair").querySelectorAll(".chip").forEach(b => b.addEventListener("click", () => {
+      app.body = body;
+      app.hair = b.dataset.hair;
+      renderOptions();
+      updatePreview();
+    }));
+
+    const natural = GAME_DATA.faces[faceId].hair;
+    el("creator-haircolors").innerHTML =
+      `<button class="swatch swatch-natural ${!app.hairColor ? "selected" : ""}" data-hc="" style="background:${natural}" title="Natural"></button>` +
+      GAME_DATA.hairColors.map(c =>
+        `<button class="swatch ${app.hairColor === c ? "selected" : ""}" data-hc="${c}" style="background:${c}" title="${c}"></button>`).join("");
+    el("creator-haircolors").querySelectorAll(".swatch").forEach(b => b.addEventListener("click", () => {
+      if (b.dataset.hc) app.hairColor = b.dataset.hc; else delete app.hairColor;
       renderOptions();
       updatePreview();
     }));

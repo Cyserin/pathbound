@@ -182,6 +182,35 @@ const GAME_DATA = {
       }
     }
   },
+  // Hero body + face. Every KayKit outfit shares one skeleton, so any face can be
+  // worn with any outfit (hero.js re-binds the head mesh). Hooded outfits keep their
+  // own head because the hood is part of it.
+  bodies: {
+    girl: { label: "Girl", icon: "👧", defaultFace: "Rogue", defaultHair: "ponytail" },
+    boy: { label: "Boy", icon: "👦", defaultFace: "Knight", defaultHair: "none" }
+  },
+  faces: {
+    Rogue: { label: "Bob Cut", body: "girl", source: "Rogue", mesh: "Rogue_Head", hair: "#a7664c", hairLum: 0.2 },
+    Knight: { label: "Spiky", body: "boy", source: "Knight", mesh: "Knight_Head", hair: "#e1ba8b", hairLum: 0.54 },
+    Mage: { label: "Neat", body: "boy", source: "Mage", mesh: "Mage_Head", hair: "#1c1a1c", hairLum: 0.012 },
+    Barbarian: { label: "Bearded", body: "boy", source: "Barbarian", mesh: "Barbarian_Head", hair: "#98908a", hairLum: 0.29 }
+  },
+  // Native heads, so hair recolor knows each head's original hair brightness.
+  nativeHeads: {
+    Rogue_Head: 0.2, Rogue_Head_Hooded: 0.2, Knight_Head: 0.54, Mage_Head: 0.012, Barbarian_Head: 0.29
+  },
+  // Extra hair pieces, built in hero.js and attached to the head bone.
+  // underHat: still shown when a helmet/hat/hood is on (tails poke out the back).
+  hairStyles: {
+    none: { label: "Just Bob", icon: "✂️", underHat: true },
+    ponytail: { label: "Ponytail", icon: "🎀", underHat: true },
+    pigtails: { label: "Pigtails", icon: "👯", underHat: false },
+    bun: { label: "Bun", icon: "🍩", underHat: false },
+    braid: { label: "Braid", icon: "🪢", underHat: true },
+    long: { label: "Long Hair", icon: "💇", underHat: true, noHood: true }
+  },
+  hairColors: ["#2a1d18", "#5a3825", "#a7664c", "#c98a4b", "#e8c27a", "#f3e2b5", "#b83a2e", "#f472b6", "#a78bfa", "#38bdf8", "#4ade80", "#d1d5db"],
+
   // Outfits from other classes can be bought in the Shop's Wardrobe.
   wardrobePrice: 400,
   outfitTints: ["#ffffff", "#f87171", "#fb923c", "#facc15", "#4ade80", "#38bdf8", "#818cf8", "#f472b6", "#a3a3a3", "#7c5c3b"],
