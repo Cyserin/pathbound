@@ -10,6 +10,35 @@ window.onModalOpened = function(modalId) {
   if (modalId === "modal-gm") renderGMPanel();
 };
 
+function getTodayDateKey() {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, "0");
+  const d = String(now.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+function ensureDailyAndQuestState(acc) {
+  const today = getTodayDateKey();
+  if (acc) {
+    if (acc.dailyChoreDate !== today) {
+      acc.dailyChoreDate = today;
+      acc.completedTodayChoreIds = [];
+    }
+    if (!Array.isArray(acc.completedTodayChoreIds)) {
+      acc.completedTodayChoreIds = [];
+    }
+    if (!Array.isArray(acc.customQuests)) {
+      acc.customQuests = [];
+    }
+  }
+  if (typeof appState !== "undefined" && appState) {
+    if (!Array.isArray(appState.pendingApprovals)) {
+      appState.pendingApprovals = [];
+    }
+  }
+}
+
 // 1. DUAL TALENT TREES (1 FREE RESET PER TREE, THEN PET COINS)
 function renderTalentTrees() {
   const acc = getActiveAccount();
@@ -189,41 +218,153 @@ window.tradePetToSibling = function(uid, targetId) {
   alert(`Sent ${movedPet.name} to ${targetAcc.displayName}!`);
 };
 
-// 3. CHORE BOARD (SEPARATE FROM MOVEMENT; GRANTS ALLOWANCE & 2X LOOT)
-function renderChoreBoard() {
-  const acc = getActiveAccount();
-  const list = document.getElementById("chore-list");
-  list.innerHTML = appState.chores.map(c => {
-    const alreadyPending = appState.pendingApprovals.some(p => p.accountId === acc.id && p.choreId === c.id);
+// 3. DAILY CHORE BOARD & CUSTOM GM MISSIONS
+function buildPendingApprovalsHtml() {
+  const pending = Array.isArray(appState.pendingApprovals) ? appState.pendingApprovals : [];
+  if (!pending.length) {
+    return "<p><small>No pending chores or quests to approve right now.</small></p>";
+  }
+  return pending.map(item => {
+    const tag = item.isCustomQuest ? "🎯 Custom Quest" : "📅 Daily Chore";
     return `
-      <div class="row-item">
+      <div class="row-item" style="margin-bottom:8px;">
         <div>
-          <strong>${c.title}</strong><br />
-          <small>+$${c.usd.toFixed(2)} Allowance • +${c.coins} Coins • +${c.xp} XP • 2x Loot Boost</small>
+          <strong>${item.charName}</strong> (${tag}): ${item.title}<br />
+          <small>+$${Number(item.usd || 0).toFixed(2)} • +${item.coins || 0} Coins • +${item.xp || 0} XP</small>
         </div>
-        <button class="btn-action" ${alreadyPending ? "disabled" : ""} onclick="submitChore('${c.id}')">
-          ${alreadyPending ? "Pending Approval" : "Mark Done"}
-        </button>
+        <button class="btn-action" onclick="approveChore('${item.id}')">Approve</button>
       </div>
     `;
   }).join("");
 }
 
+function renderChoreBoard() {
+  const acc = getActiveAccount();
+  const list = document.getElementById("chore-list");
+  if (!list || !acc) return;
+
+  ensureDailyAndQuestState(acc);
+
+  const choresHtml = (appState.chores || []).map(c => {
+    const doneToday = acc.completedTodayChoreIds.includes(c.id);
+    const alreadyPending = appState.pendingApprovals.some(
+      p => p.accountId === acc.id && p.choreId === c.id && !p.isCustomQuest
+    );
+
+    let btnLabel = "Mark Done";
+    let disabled = false;
+    if (doneToday) {
+      btnLabel = "✓ Done Today";
+      disabled = true;
+    } else if (alreadyPending) {
+      btnLabel = "Pending Approval";
+      disabled = true;
+    }
+
+    return `
+      <div class="row-item">
+        <div>
+          <strong>${c.title}</strong> <small style="opacity:0.8;">(Daily)</small><br />
+          <small>+$${Number(c.usd || 0).toFixed(2)} Allowance • +${c.coins || 0} Coins • +${c.xp || 0} XP</small>
+        </div>
+        <button class="btn-action" ${disabled ? "disabled" : ""} onclick="submitChore('${c.id}')">
+          ${btnLabel}
+        </button>
+      </div>
+    `;
+  }).join("");
+
+  const activeQuests = acc.customQuests.filter(q => q.status === "active" || q.status === "pending");
+  const questsHtml = activeQuests.length ? `
+    <div style="margin-top:14px; padding-top:12px; border-top:1px solid var(--border-color, #334155);">
+      <h3 style="margin-bottom:8px;">🎯 Special GM Quests / Missions</h3>
+      ${activeQuests.map(q => {
+        const isPending = q.status === "pending";
+        return `
+          <div class="row-item" style="margin-bottom:8px;">
+            <div>
+              <strong>${q.title}</strong><br />
+              <small>Reward: +$${Number(q.usd || 0).toFixed(2)} Allowance • +${q.coins || 0} Coins • +${q.xp || 0} XP</small>
+            </div>
+            <button class="btn-action" ${isPending ? "disabled" : ""} onclick="submitCustomQuest('${q.id}')">
+              ${isPending ? "Pending Approval" : "Complete Quest"}
+            </button>
+          </div>
+        `;
+      }).join("")}
+    </div>
+  ` : "";
+
+  const gmQueueSection = acc.isGM ? `
+    <div style="margin-top:14px; padding-top:12px; border-top:1px solid var(--border-color, #334155);">
+      <h3 style="margin-bottom:8px;">🛡️ Pending Kid Approvals</h3>
+      <div id="chore-board-gm-queue">${buildPendingApprovalsHtml()}</div>
+    </div>
+  ` : "";
+
+  list.innerHTML = `<p style="margin-bottom:8px;"><small>📅 Daily chores reset each day (${acc.dailyChoreDate}) so they can't be spammed repeatedly.</small></p>` + choresHtml + questsHtml + gmQueueSection;
+}
+
 window.submitChore = function(choreId) {
   const acc = getActiveAccount();
+  if (!acc) return;
+  ensureDailyAndQuestState(acc);
+
+  if (acc.completedTodayChoreIds.includes(choreId)) {
+    alert("You already completed that chore today! Check back tomorrow.");
+    renderChoreBoard();
+    return;
+  }
+
   const chore = appState.chores.find(c => c.id === choreId);
   if (!chore) return;
 
+  const dup = appState.pendingApprovals.some(
+    p => p.accountId === acc.id && p.choreId === chore.id && !p.isCustomQuest
+  );
+  if (dup) return;
+
+  const activeChar = typeof getActiveChar === "function" ? getActiveChar() : (acc.characters && acc.characters[0]);
+
   appState.pendingApprovals.push({
-    id: `req_${Date.now()}`,
+    id: `req_${Date.now()}_${Math.floor(Math.random() * 999)}`,
     accountId: acc.id,
-    charName: getActiveChar().name,
+    charName: (activeChar && activeChar.name) || acc.displayName,
     choreId: chore.id,
     title: chore.title,
     usd: chore.usd,
     coins: chore.coins,
-    xp: chore.xp
+    xp: chore.xp,
+    isCustomQuest: false
   });
+  saveState();
+  renderChoreBoard();
+};
+
+window.submitCustomQuest = function(questId) {
+  const acc = getActiveAccount();
+  if (!acc) return;
+  ensureDailyAndQuestState(acc);
+
+  const quest = acc.customQuests.find(q => q.id === questId);
+  if (!quest || quest.status !== "active") return;
+
+  quest.status = "pending";
+  const activeChar = typeof getActiveChar === "function" ? getActiveChar() : (acc.characters && acc.characters[0]);
+
+  appState.pendingApprovals.push({
+    id: `req_q_${Date.now()}_${Math.floor(Math.random() * 999)}`,
+    accountId: acc.id,
+    charName: (activeChar && activeChar.name) || acc.displayName,
+    choreId: quest.id,
+    customQuestId: quest.id,
+    title: quest.title,
+    usd: quest.usd,
+    coins: quest.coins,
+    xp: quest.xp,
+    isCustomQuest: true
+  });
+
   saveState();
   renderChoreBoard();
 };
@@ -264,7 +405,97 @@ window.buySetPiece = function(setId, cost) {
   renderShop();
 };
 
-// 5. GM PANEL, PET FORGE, BEAST-KIN APPEARANCE, & PRINTABLE ALLOWANCE STATEMENT
+// 5. GM PANEL, CUSTOM QUEST DISPATCHER, PET FORGE, & ALLOWANCE STATEMENT
+function ensureGMCustomQuestBox() {
+  const acc = getActiveAccount();
+  if (!acc || !acc.isGM) return;
+
+  const gmModal = document.getElementById("modal-gm");
+  const leftPanel = gmModal ? gmModal.querySelectorAll(".panel-box")[0] : null;
+  if (!leftPanel) return;
+
+  if (document.getElementById("gm-custom-quest-box")) return;
+
+  const box = document.createElement("div");
+  box.id = "gm-custom-quest-box";
+  box.style.marginTop = "16px";
+  box.style.paddingTop = "12px";
+  box.style.borderTop = "1px solid var(--border-color, #334155)";
+  box.innerHTML = `
+    <h3>🎯 Send Custom Quest / Mission</h3>
+    <p><small>Send a custom mission (like "Help your mom clean her car") with exact allowance & coins.</small></p>
+    <form id="gm-custom-quest-form" class="stack-form" style="margin-top:8px; display:flex; flex-direction:column; gap:8px;">
+      <input type="text" id="cq-title" placeholder='e.g., "Help your mom clean her car"' required />
+      <select id="cq-recipient">
+        <option value="both">Both Kids (Daughter & Son)</option>
+        <option value="daughter">Daughter Only</option>
+        <option value="son">Son Only</option>
+      </select>
+      <div style="display:flex; gap:8px; flex-wrap:wrap;">
+        <label style="flex:1; font-size:12px;">
+          Allowance ($)
+          <input type="number" id="cq-usd" step="0.25" min="0" value="1.00" style="width:100%;" />
+        </label>
+        <label style="flex:1; font-size:12px;">
+          Pet Coins
+          <input type="number" id="cq-coins" step="5" min="0" value="50" style="width:100%;" />
+        </label>
+        <label style="flex:1; font-size:12px;">
+          XP Reward
+          <input type="number" id="cq-xp" step="5" min="0" value="50" style="width:100%;" />
+        </label>
+      </div>
+      <button type="submit" class="btn-action">🚀 Send Quest to Screen</button>
+    </form>
+  `;
+  leftPanel.appendChild(box);
+
+  const form = document.getElementById("gm-custom-quest-form");
+  form.addEventListener("submit", e => {
+    e.preventDefault();
+    const title = (document.getElementById("cq-title").value || "").trim();
+    const recipient = document.getElementById("cq-recipient").value;
+    const usd = Math.max(0, Number(document.getElementById("cq-usd").value || 0));
+    const coins = Math.max(0, Math.round(Number(document.getElementById("cq-coins").value || 0)));
+    const xp = Math.max(0, Math.round(Number(document.getElementById("cq-xp").value || 0)));
+
+    if (!title) return;
+
+    const targets = recipient === "both"
+      ? ["daughter", "son"].filter(id => appState.accounts && appState.accounts[id])
+      : [recipient].filter(id => appState.accounts && appState.accounts[id]);
+
+    targets.forEach(targetId => {
+      const targetAcc = appState.accounts[targetId];
+      ensureDailyAndQuestState(targetAcc);
+      targetAcc.customQuests.unshift({
+        id: `cq_${Date.now()}_${targetId}_${Math.floor(Math.random() * 999)}`,
+        title,
+        usd,
+        coins,
+        xp,
+        status: "active",
+        sentAt: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+      });
+    });
+
+    if (typeof window.pushRealmChat === "function") {
+      const whoLabel = recipient === "both"
+        ? "Daughter & Son"
+        : (appState.accounts[recipient] ? appState.accounts[recipient].displayName : recipient);
+      window.pushRealmChat("Quest", `New Mission for ${whoLabel}: "${title}" (+$${usd.toFixed(2)}, +${coins} Coins)!`);
+    }
+
+    saveState();
+    form.reset();
+    document.getElementById("cq-usd").value = "1.00";
+    document.getElementById("cq-coins").value = "50";
+    document.getElementById("cq-xp").value = "50";
+    alert(`Sent "${title}" to ${recipient === "both" ? "Daughter & Son" : appState.accounts[recipient].displayName}!`);
+    renderChoreBoard();
+  });
+}
+
 function ensureGMPeltPicker() {
   const char = getActiveChar();
   if (!char || !getActiveAccount().isGM) return;
@@ -304,49 +535,56 @@ window.updatePeltStyle = function(style) {
 
 function renderGMPanel() {
   const queueEl = document.getElementById("gm-approval-queue");
-  if (!appState.pendingApprovals.length) {
-    queueEl.innerHTML = "<p><small>No pending chores to approve right now.</small></p>";
-  } else {
-    queueEl.innerHTML = appState.pendingApprovals.map(item => `
-      <div class="row-item" style="margin-bottom:8px;">
-        <div>
-          <strong>${item.charName}</strong>: ${item.title}<br />
-          <small>+$${item.usd.toFixed(2)} • +${item.coins} Coins • +${item.xp} XP</small>
-        </div>
-        <button class="btn-action" onclick="approveChore('${item.id}')">Approve</button>
-      </div>
-    `).join("");
+  if (queueEl) {
+    queueEl.innerHTML = buildPendingApprovalsHtml();
   }
 
+  ensureGMCustomQuestBox();
   ensureGMPeltPicker();
 }
 
 window.approveChore = function(reqId) {
+  if (!Array.isArray(appState.pendingApprovals)) return;
   const idx = appState.pendingApprovals.findIndex(r => r.id === reqId);
   if (idx === -1) return;
   const [req] = appState.pendingApprovals.splice(idx, 1);
   const targetAcc = appState.accounts[req.accountId];
   if (!targetAcc) return;
+
+  ensureDailyAndQuestState(targetAcc);
+
   const targetChar = targetAcc.characters[targetAcc.activeSlotIndex];
   const targetPet = targetAcc.pets.find(p => p.uid === targetChar.activePetUid) || targetAcc.pets[0];
 
-  targetAcc.allowanceUsd += req.usd;
-  targetAcc.coins += req.coins;
-  targetAcc.lootBoostUntil = Date.now() + 2 * 60 * 60 * 1000;
-  targetChar.xp += req.xp;
-  if (targetPet) targetPet.xp += req.xp;
+  const usdReward = Number(req.usd || 0);
+  const coinsReward = Number(req.coins || 0);
+  const xpReward = Number(req.xp || 0);
 
+  targetAcc.allowanceUsd = Number(((targetAcc.allowanceUsd || 0) + usdReward).toFixed(2));
+  targetAcc.coins = (targetAcc.coins || 0) + coinsReward;
+  targetAcc.lootBoostUntil = Date.now() + 2 * 60 * 60 * 1000;
+  targetChar.xp = (targetChar.xp || 0) + xpReward;
+  if (targetPet) targetPet.xp = (targetPet.xp || 0) + xpReward;
+
+  if (req.isCustomQuest && req.customQuestId) {
+    const q = targetAcc.customQuests.find(item => item.id === req.customQuestId);
+    if (q) q.status = "completed";
+  } else if (req.choreId && !targetAcc.completedTodayChoreIds.includes(req.choreId)) {
+    targetAcc.completedTodayChoreIds.push(req.choreId);
+  }
+
+  targetAcc.approvedHistory = Array.isArray(targetAcc.approvedHistory) ? targetAcc.approvedHistory : [];
   targetAcc.approvedHistory.push({
     date: new Date().toLocaleDateString(),
-    title: req.title,
-    usd: req.usd
+    title: req.isCustomQuest ? `[Quest] ${req.title}` : req.title,
+    usd: usdReward
   });
 
   if (typeof window.onPathboundChoreCompleted === "function" && appState && typeof appState.activeAccountId === "string") {
     const prevActiveId = appState.activeAccountId;
     appState.activeAccountId = req.accountId;
     try {
-      window.onPathboundChoreCompleted(req.title, req.coins || 30, req.usd || 1.0);
+      window.onPathboundChoreCompleted(req.title, coinsReward, usdReward);
     } finally {
       appState.activeAccountId = prevActiveId;
     }
@@ -354,6 +592,7 @@ window.approveChore = function(reqId) {
 
   saveState();
   renderGMPanel();
+  renderChoreBoard();
 };
 
 document.getElementById("gm-pet-forge-form").addEventListener("submit", e => {
