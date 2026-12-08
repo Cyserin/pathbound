@@ -60,6 +60,11 @@ function baseHeightAt(x, z) {
   let h = edge * edge * 12;
   const inner = smoothstep(11, 21, r);
   h += (Math.sin(x * 0.13 + 1.3) * Math.cos(z * 0.11 - 0.7) + Math.sin(x * 0.051 + z * 0.067) * 0.8) * 0.42 * inner * terrainBump;
+  // Phase 10: big zones get broad rolling hills and dips out past the middle.
+  if (terrainRadius > 50) {
+    const far = smoothstep(20, 34, r) * (1 - smoothstep(terrainRadius - 8, terrainRadius - 2, r));
+    h += (Math.sin(x * 0.041 + 0.6) * Math.cos(z * 0.037 + 1.9) * 1.6 + Math.sin((x - z) * 0.023) * 0.9) * far * terrainBump;
+  }
   return h;
 }
 window.pathboundHeightAt = heightAt;
@@ -374,10 +379,12 @@ function init3DWorld() {
 
   camera = new THREE.PerspectiveCamera(60, width / height, 0.1, 1000);
 
-  renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+  // Phase 14: graphics quality comes from js/graphics.js (Auto / Pretty / Fast, per device).
+  const fastStart = window.Gfx && Gfx.isFast();
+  renderer = new THREE.WebGLRenderer({ canvas, antialias: !fastStart, powerPreference: "high-performance" });
   renderer.setSize(width, height);
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-  renderer.shadowMap.enabled = true;
+  renderer.setPixelRatio(window.Gfx ? Gfx.pixelRatio() : Math.min(window.devicePixelRatio || 1, 2));
+  renderer.shadowMap.enabled = window.Gfx ? Gfx.shadows() : true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.outputEncoding = THREE.sRGBEncoding;
 
@@ -388,7 +395,7 @@ function init3DWorld() {
   // The sun follows the player so shadows work anywhere in a big zone.
   const dirLight = new THREE.DirectionalLight(0xfffbeb, 1.08);
   dirLight.position.set(14, 24, 12);
-  dirLight.castShadow = true;
+  dirLight.castShadow = renderer.shadowMap.enabled;
   dirLight.shadow.mapSize.width = 1024;
   dirLight.shadow.mapSize.height = 1024;
   const sc = dirLight.shadow.camera;
@@ -407,10 +414,15 @@ function init3DWorld() {
   animate();
 }
 
+let placedSpots = [];        // Phase 10: 📍 places laid out in this zone (see js/explore.js)
+let cullFrame = 0;
 function buildThemeWorld() {
   if (!scene) return;
-  if (terrainGroup) scene.remove(terrainGroup);
-  if (particleSystem) { scene.remove(particleSystem.points); particleSystem = null; }
+  if (window.Explore) Explore.beforeRebuild();
+  if (window.SideQuests) SideQuests.reset();
+  placedSpots = [];
+  if (terrainGroup) { scene.remove(terrainGroup); disposeWorldGroup(terrainGroup); }
+  if (particleSystem) { scene.remove(particleSystem.points); particleSystem.points.geometry.dispose(); particleSystem.points.material.dispose(); particleSystem = null; }
   terrainGroup = new THREE.Group();
   propsGroup = new THREE.Group();
   interactiveObjects = [];
@@ -509,6 +521,152 @@ function buildThemeWorld() {
 
   terrainGroup.add(propsGroup);
   scene.add(terrainGroup);
+  if (window.Explore) Explore.onZoneBuilt(zone, placedSpots);
+  if (window.Travel) Travel.onZoneBuilt(zone);
+  bakeStaticScenery();
+  if (window.Gfx) Gfx.onZoneBuilt();
+  cullFrame = 0;
+  cullDistantProps(true);
+}
+
+// Phase 14: free the old zone's GPU memory when you leave it. Before this, every
+// zone change kept the last zone's meshes, materials and sign textures alive, so a
+// tablet slowly filled up the more you travelled. Creature models are skipped (their
+// meshes and materials are shared caches in creatures.js), and so are cached materials.
+function disposeWorldGroup(root) {
+  const cached = new Set(Object.values(_matCache));
+  const mats = new Set(), geos = new Set(), texs = new Set();
+  (function walk(o) {
+    if (o.creatureHandle) { if (window.Creatures) Creatures.dispose(o); return; }
+    if (o.geometry) geos.add(o.geometry);
+    const m = o.material;
+    if (m) (Array.isArray(m) ? m : [m]).forEach(x => {
+      if (cached.has(x)) return;
+      mats.add(x);
+      ["map", "emissiveMap", "alphaMap"].forEach(k => { if (x[k] && x[k].isTexture) texs.add(x[k]); });
+    });
+    for (let i = o.children.length - 1; i >= 0; i--) walk(o.children[i]);
+  })(root);
+  geos.forEach(g => g.dispose());
+  mats.forEach(m => m.dispose());
+  texs.forEach(t => t.dispose());
+}
+
+// Phase 14: big zones have hundreds of little scenery meshes (every tree is 3 meshes,
+// every rock pile 4…), and each one is its own draw call — twice with shadows on.
+// After a zone is built, plain scenery (no animation, nothing you can touch) is merged
+// into one mesh per material per 18×18 area. Culling then hides whole areas at once.
+const BAKE_CELL = 18;
+function bakeMatKey(m) {
+  const hex = c => (c && c.getHex ? c.getHex() : "-");
+  return [m.type, hex(m.color), hex(m.emissive), m.emissiveIntensity, m.roughness, m.metalness, m.opacity,
+    m.transparent ? 1 : 0, m.side, m.flatShading ? 1 : 0, m.vertexColors ? 1 : 0, m.depthWrite ? 1 : 0,
+    m.alphaTest, m.map ? m.map.uuid : "", m.wireframe ? 1 : 0].join("|");
+}
+function bakeStaticScenery() {
+  if (!propsGroup) return;
+  // Anything the game animates (or keeps a handle on) stays a live object.
+  const liveObj = new Set(), liveMat = new Set();
+  const note = v => {
+    if (!v) return;
+    if (Array.isArray(v)) { v.forEach(note); return; }
+    if (v.isObject3D) liveObj.add(v);
+    else if (v.isMaterial) liveMat.add(v);
+  };
+  animatedProps.forEach(it => Object.values(it).forEach(note));
+  propsGroup.updateMatrixWorld(true);
+  const inv = new THREE.Matrix4().copy(propsGroup.matrixWorld).invert();
+  const buckets = new Map();
+  const baked = [];
+  const kids = propsGroup.children.slice();
+  for (const o of kids) {
+    const d = o.userData || {};
+    if (!(d.cull || d.bake) || d.type || o.creatureHandle || !o.visible) continue;
+    let ok = true; const meshes = [];
+    o.traverse(n => {
+      if (!ok) return;
+      if (n.creatureHandle || liveObj.has(n) || !n.visible) { ok = false; return; }
+      if (n.isMesh) {
+        const g = n.geometry;
+        if (n.isSkinnedMesh || n.isInstancedMesh || Array.isArray(n.material) || liveMat.has(n.material) ||
+            !g || !g.attributes.position || !g.attributes.normal || g.morphAttributes.position) ok = false;
+        else meshes.push(n);
+      } else if (n.isSprite || n.isPoints || n.isLine || n.isLight) ok = false;
+    });
+    if (!ok || !meshes.length) continue;
+    const cx = Math.floor(o.position.x / BAKE_CELL), cz = Math.floor(o.position.z / BAKE_CELL);
+    for (const m of meshes) {
+      const key = `${cx},${cz}|${bakeMatKey(m.material)}|${m.castShadow ? 1 : 0}${m.receiveShadow ? 1 : 0}`;
+      let b = buckets.get(key);
+      if (!b) { b = { cx, cz, mat: m.material, cast: m.castShadow, recv: m.receiveShadow, parts: [], verts: 0 }; buckets.set(key, b); }
+      const g = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone();
+      g.applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, m.matrixWorld));
+      b.parts.push(g);
+      b.verts += g.attributes.position.count;
+    }
+    baked.push(o);
+  }
+  buckets.forEach(b => {
+    const pos = new Float32Array(b.verts * 3), nor = new Float32Array(b.verts * 3);
+    const useUv = Boolean(b.mat.map);
+    const uv = useUv ? new Float32Array(b.verts * 2) : null;
+    let off = 0;
+    b.parts.forEach(g => {
+      const n = g.attributes.position.count;
+      pos.set(g.attributes.position.array.subarray(0, n * 3), off * 3);
+      nor.set(g.attributes.normal.array.subarray(0, n * 3), off * 3);
+      if (useUv && g.attributes.uv) uv.set(g.attributes.uv.array.subarray(0, n * 2), off * 2);
+      off += n;
+      g.dispose();
+    });
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+    geo.setAttribute("normal", new THREE.BufferAttribute(nor, 3));
+    if (useUv) geo.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
+    geo.computeBoundingSphere();
+    const mesh = new THREE.Mesh(geo, b.mat);
+    mesh.castShadow = b.cast; mesh.receiveShadow = b.recv;
+    mesh.matrixAutoUpdate = false;
+    mesh.userData = { cull: true, baked: true, cx: (b.cx + 0.5) * BAKE_CELL, cz: (b.cz + 0.5) * BAKE_CELL };
+    propsGroup.add(mesh);
+  });
+  baked.forEach(o => {
+    propsGroup.remove(o);
+    o.traverse(n => { if (n.geometry) n.geometry.dispose(); });
+  });
+  bakeStats = { objects: baked.length, meshes: buckets.size };
+}
+let bakeStats = { objects: 0, meshes: 0 };
+
+// Phase 10: big zones have a lot of scenery. Anything past the fog is hidden so
+// tablets only draw (and animate) what you can actually see.
+function cullDistantProps(force) {
+  if (!propsGroup || !playerMesh || !currentZone) return;
+  if (!force && (++cullFrame % 15 !== 0)) return;
+  const fog = (scene && scene.fog && scene.fog.density) || 0.014;
+  const maxD = Math.max(36, Math.min(130, 1.5 / fog) * (window.Gfx ? Gfx.cullFactor() : 1));
+  const cellPad = BAKE_CELL * 0.71;
+  const creatureD = window.Gfx && Gfx.isFast() ? 42 : 64; // a baked area shows while any part of it is in range
+  const px = playerMesh.position.x, pz = playerMesh.position.z;
+  const kids = propsGroup.children;
+  for (let i = 0; i < kids.length; i++) {
+    const o = kids[i], d = o.userData;
+    if (!d) continue;
+    if (d.baked) o.visible = Math.hypot(d.cx - px, d.cz - pz) < maxD + cellPad;
+    else if (d.cull) o.visible = Math.hypot(o.position.x - px, o.position.z - pz) < maxD;
+    else if (d.type === "wild" && d.creature && d.creature.alive) {
+      // Phase 14: wild creatures are skinned models (the priciest thing to draw), so
+      // far-off ones hide sooner than scenery, and only nearby ones cast shadows.
+      const dist = Math.hypot(o.position.x - px, o.position.z - pz);
+      o.visible = dist < Math.min(maxD, creatureD);
+      if (o.visible) {
+        const model = o.creatureHandle ? o.creatureHandle.model : null; // re-collect once the real model loads
+        if (!d._casters || d._castModel !== model) { d._castModel = model; d._castOn = undefined; d._casters = []; o.traverse(n => { if (n.isMesh && n.castShadow) d._casters.push(n); }); }
+        const cast = dist < 30;
+        if (d._castOn !== cast) { d._castOn = cast; d._casters.forEach(n => { n.castShadow = cast; }); }
+      }
+    }
+  }
 }
 
 // Hand-placed town layout for each Path's hub (the original Path areas).
@@ -609,7 +767,7 @@ function buildHubZone(themeName, zone) {
 
     createWorldSignpost(3.5, 0, 5.5, "BEAST TRIAL", 0xef4444, "#450a0a", "#f87171");
     createWorldSignpost(-5.5, 0, -2.5, "BASTION FOES", 0xef4444, "#450a0a", "#f87171");
-    createWorldSignpost(5.5, 0, -7.5, "SANCTUM FOES", 0xef4444, "#450a0a", "#f87171");
+    createWorldSignpost(9.6, 0, -6.2, "SANCTUM FOES", 0xef4444, "#450a0a", "#f87171");
     createWorldSignpost(-5.8, 0, 4.5, "GOLD VEIN", 0xeab308, "#422006", "#facc15");
     createWorldSignpost(7.8, 0, 6.5, "ORB SHRINE", 0x38bdf8, "#082f49", "#38bdf8");
 
@@ -624,6 +782,8 @@ function buildHubZone(themeName, zone) {
   }
   // Phase 9: every hub town has a guide (Journey quests) and a Bounty Board.
   if (window.Journey) Journey.buildHub(themeName);
+  // Phase 11: townsfolk side quests (+ their lost items).
+  if (window.SideQuests) SideQuests.buildHub(themeName);
 
 }
 
@@ -641,7 +801,8 @@ function stdMat(hex, opts = {}) {
 
 function createTerrain(zone, visualTheme) {
   const size = (terrainRadius + 26) * 2;
-  const geo = new THREE.PlaneGeometry(size, size, 110, 110);
+  const seg = Math.max(110, Math.min(150, Math.round(size / 1.4)));
+  const geo = new THREE.PlaneGeometry(size, size, seg, seg);
   geo.rotateX(-Math.PI / 2);
   const pos = geo.attributes.position;
   const colors = new Float32Array(pos.count * 3);
@@ -693,6 +854,7 @@ function createAmbientParticles(zone, visualTheme) {
   points.frustumCulled = false;
   scene.add(points);
   particleSystem = { points, mode: p.mode, speeds, count };
+  if (window.Gfx) geo.setDrawRange(0, Math.round(count * Gfx.particleFactor()));
 }
 
 function updateParticles(dt) {
@@ -977,11 +1139,16 @@ function createGuardianArena(x, z, zone) {
   }
   arenaGroup.position.set(x, 0, z);
   propsGroup.add(arenaGroup);
-  let crown = null;
+  let crown = null, tag = null;
 
   const mesh = createCreatureMesh({ species: g.species, role: g.role, art: g.art }, {
     // Sit the crown on top of the real model once it has loaded.
-    onReady: h => { h.fx.add(crown); crown.position.set(0, Creatures.topY(mesh) - h.baseY + 0.02, 0); }
+    onReady: h => {
+      h.fx.add(crown); crown.position.set(0, Creatures.topY(mesh) - h.baseY + 0.02, 0);
+      // wait until the idle animation has posed the skeleton, then seat the crown
+      setTimeout(() => { if (mesh.parent) seatCrownOnHead(mesh, crown); }, 700);
+      if (tag) tag.position.y = Math.max(2.6, Creatures.topY(mesh) * mesh.scale.y + 0.9);
+    }
   });
   mesh.scale.setScalar(2.3);
   crown = new THREE.Group();
@@ -997,8 +1164,8 @@ function createGuardianArena(x, z, zone) {
   const holder = new THREE.Group();
   holder.add(mesh);
   const beatenBefore = window.Zones && Zones.guardianBeaten(getActiveChar(), zone.id);
-  const tag = createSignBoardSprite(`👑 ${g.species} • Lv ${g.level}${beatenBefore ? "+" : ""}`, "#450a0a", "#f87171", "#fecaca");
-  tag.position.set(0, 3.9, 0); tag.scale.set(3.4, 0.96, 1);
+  tag = createSignBoardSprite(`👑 ${g.species} • Lv ${g.level}${beatenBefore ? "+" : ""}`, "#450a0a", "#f87171", "#fecaca");
+  tag.position.set(0, mesh.creatureHandle && mesh.creatureHandle.ready ? Math.max(2.6, Creatures.topY(mesh) * mesh.scale.y + 0.9) : 3.9, 0); tag.scale.set(3.4, 0.96, 1);
   holder.add(tag);
   holder.position.set(x, 0, z);
   const slumber = createSignBoardSprite("💤 Returns tomorrow", "#1e293b", "#94a3b8", "#cbd5e1");
@@ -1102,7 +1269,10 @@ function placeZoneFeatures(zone, isHub) {
   });
 
   // Gathering nodes (wild zones; hubs already have theirs).
-  if (!isHub) (zone.nodes || []).forEach(([kind, label], i, list) => {
+  // Phase 10: bigger zones get a few extra nodes so gathering isn't a long walk.
+  const nodeList = (zone.nodes || []).slice();
+  if (!isHub && zone.radius > 55) nodeList.push(...nodeList.slice(0, Math.ceil(nodeList.length / 2)));
+  if (!isHub) nodeList.forEach(([kind, label], i, list) => {
     for (let tries = 0; tries < 50; tries++) {
       const deg = (i / list.length) * 360 + rnd() * 50;
       const p = ang(deg, R * (0.28 + rnd() * 0.45));
@@ -1115,25 +1285,35 @@ function placeZoneFeatures(zone, isHub) {
   });
 
   // Landmarks: ponds, lava pools, craters.
-  (zone.landmarks || []).forEach(lm => {
+  const landmarks = (zone.landmarks || []).slice();
+  const landmarkSpots = []; // Phase 14: scatter keeps a wider berth from pond / lava rims
+  if (!isHub && zone.radius > 55 && landmarks.length) landmarks.push(landmarks[0]);
+  landmarks.forEach(lm => {
     for (let tries = 0; tries < 60; tries++) {
       const r = 2.6 + rnd() * 2.2;
       const p = ang(rnd() * 360, (isHub ? 21 : R * 0.3) + rnd() * R * 0.4);
       if (Math.hypot(p.x, p.z) > R - r - 2 || !free(p.x, p.z, r + 0.5)) continue;
       createLandmark(lm, p.x, p.z, r, zone);
       reserve(p.x, p.z, r + 0.6);
+      landmarkSpots.push({ x: p.x, z: p.z, r: r + 1.5 });
       addFlatPad(p.x, p.z, r + 0.4);
       break;
     }
   });
 
+  // Phase 10: hidden 📍 places (camps, ruins, shrines, lairs…) out toward the edges.
+  // Phase 14: places try to stay well clear of the Guardian arena and the Spire gate.
+  const farFrom = [];
+  if (arena) farFrom.push({ x: arena.x, z: arena.z, r: 19 });
+  if (window.Explore) placedSpots = Explore.placeSpots(zone, { rnd, free, reserve, ang, nearPortal, farFrom });
+
   // Wild creature groups.
   if (!isHub) {
-    const groups = 5;
+    const groups = Math.max(5, Math.round(5 * (zone.scatterScale || 1) * 0.8));
     for (let i = 0; i < groups; i++) {
       for (let tries = 0; tries < 50; tries++) {
         const deg = (i / groups) * 360 + rnd() * 60;
-        const p = ang(deg, R * (0.3 + rnd() * 0.45));
+        const p = ang(deg, R * (0.26 + rnd() * 0.56));
         if (!reserved.every(q => Math.hypot(p.x - q.x, p.z - q.z) > q.r + 2.5)) continue;
         spawnWildGroup(p.x, p.z, zone.path, 3, 3.6, zone.levels);
         reserve(p.x, p.z, 3);
@@ -1143,9 +1323,11 @@ function placeZoneFeatures(zone, isHub) {
   } else {
     // a couple of extra groups out in the hub's wider fields
     [70, 250].forEach(deg => { const p = ang(deg + rnd() * 30, 24); spawnWildGroup(p.x, p.z, zone.path, 2, 3.2, zone.levels); reserve(p.x, p.z, 3); });
+    // Phase 10: the hub's new outer fields
+    if (R > 40) [150, 330].forEach(deg => { const p = ang(deg + rnd() * 30, 34); if (free(p.x, p.z, 3)) { spawnWildGroup(p.x, p.z, zone.path, 2, 3.2, zone.levels); reserve(p.x, p.z, 3); } });
   }
 
-  scatterProps(zone, rnd, free, reserve, isHub);
+  scatterProps(zone, rnd, (x, z, r) => free(x, z, r) && landmarkSpots.every(q => Math.hypot(x - q.x, z - q.z) > q.r + r), reserve, isHub);
 
   // Arrival point.
   const arrival = window.zoneArrival || {};
@@ -1172,7 +1354,8 @@ const SCATTER_RADIUS = {
 function scatterProps(zone, rnd, free, reserve, isHub) {
   const R = zone.radius;
   const crystals = zone.crystal || [0x67e8f9, 0xa78bfa];
-  (zone.scatter || []).forEach(([type, count]) => {
+  (zone.scatter || []).forEach(([type, baseCount]) => {
+    const count = Math.round(baseCount * (zone.scatterScale || 1));
     let placed = 0;
     for (let tries = 0; tries < count * 10 && placed < count; tries++) {
       const a = rnd() * Math.PI * 2;
@@ -1216,7 +1399,11 @@ function createScatterProp(type, x, z, s, rnd, zone, crystals) {
     case "ruin": createRuin(x, z, rnd); break;
   }
   // a little random turn so repeated props don't look stamped
-  for (let i = before; i < propsGroup.children.length; i++) propsGroup.children[i].rotation.y += rnd() * Math.PI * 2;
+  for (let i = before; i < propsGroup.children.length; i++) {
+    const o = propsGroup.children[i];
+    o.rotation.y += rnd() * Math.PI * 2;
+    if (!o.userData || !o.userData.type) { o.userData = o.userData || {}; o.userData.cull = true; } // scenery only
+  }
 }
 
 // ---------- BIOME PROPS ----------
@@ -1415,6 +1602,7 @@ function createFlowerPatch(x, y, z, petalHex = 0xf43f5e) {
     group.add(flower);
   }
   group.position.set(x, y, z);
+  group.userData.bake = true; // Phase 14: plain scenery → merged after the zone is built
   propsGroup.add(group);
 }
 
@@ -1444,6 +1632,7 @@ function createMushroomCluster(x, y, z, capHex = 0xef4444) {
   });
 
   group.position.set(x, y, z);
+  group.userData.bake = true; // Phase 14: plain scenery → merged after the zone is built
   propsGroup.add(group);
   addCollider(x, z, 0.45);
 }
@@ -1646,6 +1835,7 @@ function createRock(x, y, z, colorHex = 0x64748b) {
   rock.scale.set(1.3, 0.72, 1.1);
   rock.castShadow = true;
   rock.receiveShadow = true;
+  rock.userData.bake = true; // Phase 14: plain scenery → merged after the zone is built
   propsGroup.add(rock);
   addCollider(x, z, 0.82);
 }
@@ -1678,6 +1868,7 @@ function createTree(x, y, z) {
   tree.add(upperLeaves);
 
   tree.position.set(x, y, z);
+  tree.userData.bake = true; // Phase 14: plain scenery → merged after the zone is built
   propsGroup.add(tree);
   addCollider(x, z, 0.55);
 }
@@ -1689,6 +1880,7 @@ function createBush(x, y, z) {
   bush.position.set(x, y + 0.42, z);
   bush.scale.set(1.22, 0.78, 1.12);
   bush.castShadow = true;
+  bush.userData.bake = true; // Phase 14: plain scenery → merged after the zone is built
   propsGroup.add(bush);
   addCollider(x, z, 0.62);
 }
@@ -2306,7 +2498,7 @@ function requestJump() {
   if (Date.now() < actionLockUntil) return;
   playerVelY = 6.2;
   playerOnGround = false;
-  if (playerHero) playerHero.play("jump");
+  if (playerHero && !(window.Travel && Travel.isRiding())) playerHero.play("jump");
 }
 
 function getPlayerSpeedMultiplier() {
@@ -2345,9 +2537,12 @@ function updatePlayer(dt) {
     }
   }
   const inputMag = Math.min(1, Math.hypot(ix, iz));
-  const walking = keysPressed["shift"] || (analog < 0.55);
-  const runSpeed = 5.4 * getPlayerSpeedMultiplier();
-  const targetSpeed = inputMag > 0 ? (walking ? 2.2 : runSpeed) * (analog < 1 ? Math.max(0.45, analog) : 1) : 0;
+  const walking = analog < 0.55;
+  // Phase 13: sprint (Shift / 🏃, uses Stamina) and mounts (R / 🐎).
+  const riding = Boolean(window.Travel && Travel.isRiding());
+  const travelMult = window.Travel ? Travel.speedMult(dt, inputMag > 0 && !walking) : 1;
+  const runSpeed = 5.4 * getPlayerSpeedMultiplier() * travelMult;
+  const targetSpeed = inputMag > 0 ? (walking ? 2.2 * (riding ? Travel.RIDE_MULT : 1) : runSpeed) * (analog < 1 ? Math.max(0.45, analog) : 1) : 0;
   moveSpeedCurrent += (targetSpeed - moveSpeedCurrent) * Math.min(1, dt * 10);
   if (moveSpeedCurrent < 0.02) moveSpeedCurrent = 0;
 
@@ -2387,13 +2582,15 @@ function updatePlayer(dt) {
   }
 
   if (playerHero) playerHero.setLocomotion(moveSpeedCurrent / 5.4);
+  if (window.Travel) Travel.tick(dt, moveSpeedCurrent);
 
   // Pet follows
   const fwdX = Math.sin(playerYaw), fwdZ = Math.cos(playerYaw);
   const leftX = -Math.cos(playerYaw), leftZ = Math.sin(playerYaw);
-  const desiredPetX = playerMesh.position.x - fwdX * 1.45 + leftX * 0.75;
-  const desiredPetZ = playerMesh.position.z - fwdZ * 1.45 + leftZ * 0.75;
-  const follow = Math.min(1, dt * 4.5);
+  const petBack = window.Travel ? Travel.petBack() : 1.45;
+  const desiredPetX = playerMesh.position.x - fwdX * petBack + leftX * 0.75;
+  const desiredPetZ = playerMesh.position.z - fwdZ * petBack + leftZ * 0.75;
+  const follow = Math.min(1, dt * (riding ? 6 : 4.5));
   if (petGroup) {
     const prevX = petGroup.position.x, prevZ = petGroup.position.z;
     petGroup.position.x += (desiredPetX - prevX) * follow;
@@ -2422,6 +2619,8 @@ function updatePlayer(dt) {
     sunLightRef.target.position.set(playerMesh.position.x, groundY, playerMesh.position.z);
   }
   if (++minimapFrame % 5 === 0) updateMinimap();
+  if (minimapFrame % 6 === 0 && window.Explore) Explore.tick(playerMesh.position.x, playerMesh.position.z);
+  cullDistantProps();
 
   if (!blocked) checkInteractions();
   else updateWorldPrompt("");
@@ -2568,6 +2767,33 @@ function updateWildCreatures(dt) {
   });
 }
 
+// Phase 14: move a Guardian's crown from "over the middle of the model" onto its
+// head (a T-rex or whale is long, so the old spot floated in mid-air). The crown is
+// parented to the Head bone so it nods along with the animation.
+function seatCrownOnHead(mesh, crown) {
+  let top = null;
+  try { top = window.Creatures && Creatures.headTop ? Creatures.headTop(mesh) : null; } catch (e) { console.warn("Pathbound: crown seat", e); }
+  if (!top) return;
+  mesh.updateWorldMatrix(true, true);
+  const wq = new THREE.Quaternion(), ws = new THREE.Vector3(), bq = new THREE.Quaternion(), bs = new THREE.Vector3();
+  crown.parent.getWorldQuaternion(wq); crown.parent.getWorldScale(ws);
+  top.bone.getWorldQuaternion(bq); top.bone.getWorldScale(bs);
+  const oldParent = crown.parent;
+  const want = top.point.clone(); want.y -= 0.03 * ws.y; // tuck the band a touch into the head
+  top.bone.add(crown);
+  crown.position.copy(top.bone.worldToLocal(want.clone()));
+  crown.quaternion.copy(bq.clone().invert().multiply(wq));
+  crown.scale.set(ws.x / bs.x, ws.y / bs.y, ws.z / bs.z);
+  crown.updateWorldMatrix(true, false);
+  const got = crown.getWorldPosition(new THREE.Vector3());
+  if (got.distanceTo(want) > 0.25 || !isFinite(got.x)) {
+    // odd skeleton: just put it on the head spot without following the bone
+    oldParent.add(crown);
+    crown.quaternion.identity(); crown.scale.set(1, 1, 1);
+    crown.position.copy(oldParent.worldToLocal(want.clone()));
+  }
+}
+
 // Elite look: bigger, a gold ground ring and a ⭐ tag.
 function decorateEliteMesh(mesh) {
   mesh.scale.multiplyScalar(1.3);
@@ -2579,6 +2805,11 @@ function decorateEliteMesh(mesh) {
   const tag = createSignBoardSprite("⭐ Elite", "#422006", "#facc15", "#fef08a");
   tag.position.set(0, 1.55, 0); tag.scale.set(1.15, 0.33, 1);
   mesh.add(tag);
+  // Phase 14: sit the tag just over the real model (tall ones used to swallow it).
+  const h = mesh.creatureHandle;
+  const fit = () => { tag.position.y = Math.max(0.9, Creatures.topY(mesh) + 0.35); };
+  if (h && h.ready) fit();
+  else if (h) { const prev = h.onReady; h.onReady = hh => { if (prev) prev(hh); fit(); }; }
 }
 
 // Phase 6: the wild's level is fixed per pet — zone-bounded (pet level ±1, clamped
@@ -2643,6 +2874,7 @@ function openChestObject(obj) {
 
 window.onWildBattleEnded = function (outcome) {
   battleCooldownUntil = Date.now() + 2500;
+  if (window.Tips) Tips.onBattleEnd(outcome, window.lastBattleInfo);
   if (window.Spire && Spire.isPending()) {
     Spire.onBattleEnded(outcome);
     refreshSpireGateState();
@@ -2741,7 +2973,7 @@ function checkInteractions() {
   let best = null, bestDist = Infinity;
   for (const obj of interactiveObjects) {
     const data = obj.userData || {};
-    const range = data.type === "npc" ? 2.8 : data.type === "wild" ? 2.4 : data.type === "portal" ? 3.2 : data.type === "guardian" ? 4.2 : data.type === "spire" ? 3.6 : 2.6;
+    const range = data.type === "npc" ? 2.8 : data.type === "wild" ? 2.4 : data.type === "portal" ? 3.2 : data.type === "guardian" ? 4.2 : data.type === "spire" ? 3.6 : (data.type === "camp" || data.type === "shrine") ? 3.4 : data.type === "lostitem" ? 2.4 : 2.6;
     const dist = Math.hypot(playerMesh.position.x - obj.position.x, playerMesh.position.z - obj.position.z);
     if (dist < range && dist < bestDist) {
       if (data.type === "resource" && data.nextAvailableAt && now < data.nextAvailableAt) continue;
@@ -2781,6 +3013,10 @@ function checkInteractions() {
       prompt = Journey.boardPrompt();
     } else if (data.type === "npc" && data.id === "guide" && window.Journey) {
       prompt = Journey.npcPrompt(data);
+    } else if (data.type === "npc" && data.role && window.SideQuests) {
+      prompt = SideQuests.prompt(data);
+    } else if (data.type === "lostitem") {
+      prompt = `${key} Pick up the ${data.icon} ${data.label}`;
     } else if (data.type === "guardian") {
       const g = data.zone.guardian;
       const pet = getActivePet();
@@ -2790,6 +3026,8 @@ function checkInteractions() {
         const lvl = guardianLevelFor(data.zone);
         prompt = `${key} Challenge Guardian ${g.species} (Lvl ${lvl}${conLabel(lvl, "boss")})${lvl > g.level ? " • grows with your pet" : ""}`;
       }
+    } else if ((data.type === "camp" || data.type === "shrine") && window.Explore) {
+      prompt = Explore.promptFor(data);
     } else if (window.Onboarding) prompt = Onboarding.promptFor(best) || "";
     else prompt = `${key} ${data.label || "Interact"}`;
   }
@@ -2800,6 +3038,8 @@ function checkInteractions() {
     keysPressed["f"] = false; keysPressed["e"] = false;
     window.triggeredInteract = false;
     const data = best.userData;
+    // Phase 13: hop off the mount for anything hands-on (travel, maps and camps keep you riding).
+    if (window.Travel && Travel.isRiding() && !["portal", "waystone", "camp", "shrine", "bounty"].includes(data.type)) Travel.dismount();
     if (data.type === "resource") gatherResourceNode(best);
     else if (data.type === "wild") {
       if (getActivePet() && now >= battleCooldownUntil && typeof window.startWildBattle === "function") {
@@ -2826,6 +3066,13 @@ function checkInteractions() {
       clearMovementInputs();
       facePlayerToward(best.position);
       Journey.talk();
+    } else if (data.type === "npc" && data.role && window.SideQuests) {
+      clearMovementInputs();
+      facePlayerToward(best.position);
+      SideQuests.talk(data.role);
+    } else if (data.type === "lostitem" && window.SideQuests) {
+      clearMovementInputs();
+      SideQuests.pickUp(data);
     } else if (data.type === "spire") {
       clearMovementInputs();
       if (window.Spire) {
@@ -2844,6 +3091,9 @@ function checkInteractions() {
         const rematch = Boolean(Zones.guardianBeaten(getActiveChar(), data.zone.id));
         window.startWildBattle(`👑 ${data.zone.name} Guardian`, { species: g.species, role: g.role, art: g.art, originTheme: data.zone.path }, lvl, { boss: true, zoneId: data.zone.id, rematch, baseLevel: g.level });
       }
+    } else if ((data.type === "camp" || data.type === "shrine") && window.Explore) {
+      clearMovementInputs();
+      Explore.interact(data);
     } else if (window.Onboarding) Onboarding.interact(best);
   } else if (pressed) {
     keysPressed["f"] = false; keysPressed["e"] = false;
@@ -2989,10 +3239,16 @@ function updateMinimap() {
     if (d.type === "resource") markers.push({ kind: "node", x: o.position.x, z: o.position.z, orb: d.kind === "orb", ready: !(d.nextAvailableAt && Date.now() < d.nextAvailableAt) });
     else if (d.type === "nest") markers.push({ kind: "poi", x: o.position.x, z: o.position.z, icon: "🥚" });
     else if (d.type === "pathstone") markers.push({ kind: "poi", x: o.position.x, z: o.position.z, icon: "🔮" });
+    else if (d.type === "npc" && d.role && window.SideQuests) {
+      const mi = SideQuests.minimapIcon(d);
+      if (mi) markers.push({ kind: "poi", x: o.position.x, z: o.position.z, icon: mi.icon, pin: mi.pin });
+    }
     else if (d.type === "npc") markers.push({ kind: "poi", x: o.position.x, z: o.position.z, icon: d.id === "guide" && window.Journey && !((Journey.current(getActiveAccount(), getActiveChar()) || {}).kind === "talk") ? "🧭" : "❗" });
     else if (d.type === "bounty") markers.push({ kind: "poi", x: o.position.x, z: o.position.z, icon: "📋" });
   });
   wildCreatures.forEach(c => { if (c.alive) markers.push({ kind: "wild", x: c.mesh.position.x, z: c.mesh.position.z }); });
+  if (window.Explore) markers.push(...Explore.minimapMarkers(playerMesh.position.x, playerMesh.position.z));
+  if (window.SideQuests) markers.push(...SideQuests.minimapMarkers());
   Zones.drawMinimap({ zone: currentZone, x: playerMesh.position.x, z: playerMesh.position.z, yaw: playerYaw, markers });
 }
 
@@ -3002,11 +3258,13 @@ function animate() {
   updatePlayer(dt);
   if (playerHero) playerHero.update(dt);
   npcHeroes.forEach(h => h.update(dt));
+  if (window.SideQuests) SideQuests.tick(dt);
   if (window.Creatures) Creatures.update(dt);
   // While the battle window is up the world sits behind it, so draw it less often
   // (easier on tablets running two 3D views).
   const battleUp = window.BattleStage && BattleStage.isOpen();
   if (renderer && scene && camera && (!battleUp || (++worldFrame % 4 === 0))) renderer.render(scene, camera);
+  if (window.Gfx) Gfx.frame(battleUp || document.hidden || document.body.classList.contains("no-hud"));
 }
 let worldFrame = 0;
 

@@ -122,7 +122,11 @@ const Realm = {
   saveMeta() { return this.safe(() => this.backend.set("meta", appState.meta)); },
 
   async loadAll() {
-    const tree = await this.safe(() => this.backend.get(""), null) || {};
+    // Phase 12: read only what the game needs (not logins/ or other players' inboxes).
+    const parts = ["accounts", "meta", "pending", "chat"];
+    const got = await this.safe(() => Promise.all(parts.map(p => this.backend.get(p))), null) || [];
+    const tree = {};
+    parts.forEach((p, i) => { if (got[i] != null) tree[p] = got[i]; });
     appState.accounts = tree.accounts || {};
     appState.meta = tree.meta || { chores: GAME_DATA.defaultChores.slice(), crossoverActive: false };
     if (!Array.isArray(appState.meta.chores)) appState.meta.chores = GAME_DATA.defaultChores.slice();
@@ -334,7 +338,7 @@ function defaultAppearance(charClass, body) {
 
 // Outfits a character may wear: their class outfits + anything bought in the Wardrobe.
 function getOwnedLooks(acc, charClass) {
-  if (acc && acc.isGM) return Object.keys(GAME_DATA.looks);
+  if (hasGMPowers(acc)) return Object.keys(GAME_DATA.looks);
   const classLooks = (GAME_DATA.characterClasses[charClass] || {}).looks || [];
   return [...new Set([...classLooks, ...((acc && acc.ownedLooks) || [])])];
 }
@@ -346,6 +350,19 @@ function createCharacter(slotIndex, name, theme, charClass, activePetUid, appear
     activePetUid, equippedSets: {},
     appearance: appearance || defaultAppearance(charClass)
   };
+}
+
+// Phase 10: GM powers. Dad's GM profile always has them; the hidden 🧪 Playtest
+// profile (GM device only) plays exactly like a kid until Dad flips "GM Powers" on.
+function hasGMPowers(acc) {
+  return Boolean(acc && (acc.isGM || (acc.isPlaytest && acc.gmPowers)));
+}
+window.hasGMPowers = hasGMPowers;
+
+// 🧪 Playtest: a kid-style account (creator → tutorial → Path) for Dad, chores skipped.
+function createPlaytestAccount() {
+  return normalizeAccount({ id: "playtest", displayName: "Playtest", isGM: false, isPlaytest: true, gmPowers: false,
+    coins: 100, pets: [], characters: [], onboarding: { stage: "create", step: 0 } });
 }
 
 // New kid: no character yet — they make one in the creator.
@@ -478,27 +495,143 @@ function escapeHtml(text) {
     .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 }
 
-// ---------- PROFILE SCREEN & LOGIN ----------
+// ---------- SIGN-IN SCREEN & LOGIN (Phase 12) ----------
+// Kids sign in with a username + password (js/auth.js). The screen never lists players.
+// Dad's GM device also gets two quick buttons: ⚔️ Dad (GM) and 🧪 Playtest.
 const KID_PROFILES = [
   { id: "daughter", label: "Daughter", icon: "🦊" },
   { id: "son", label: "Son", icon: "🤖" }
 ];
 
 function renderProfileScreen() {
-  const grid = document.querySelector("#profile-screen .profile-grid");
-  const cards = KID_PROFILES.map(p => {
-    const acc = appState.accounts[p.id];
-    const char = acc && acc.characters[acc.activeSlotIndex];
-    const sub = char ? `${escapeHtml(char.name)} • Lvl ${char.level} ${char.charClass}` : "New adventurer";
-    return `<button class="profile-card" data-profile="${p.id}"><span class="p-icon">${p.icon}</span><h3>${p.label}</h3><small>${sub}</small></button>`;
-  });
+  const gm = document.getElementById("login-gm");
   if (isGMDevice()) {
-    cards.push(`<button class="profile-card gm-card" data-profile="parent"><span class="p-icon">⚔️</span><h3>Dad (GM)</h3><small>Citadel of Valor • Sandbox</small></button>`);
+    const pt = appState.accounts.playtest;
+    const ptChar = pt && pt.characters[pt.activeSlotIndex];
+    gm.innerHTML = `<div class="login-gm-title">🛡️ Dad's device</div>
+      <div class="login-gm-row">
+        <button class="profile-card gm-card" data-profile="parent"><span class="p-icon">⚔️</span><h3>Dad (GM)</h3><small>Citadel of Valor • Sandbox</small></button>
+        <button class="profile-card gm-card playtest-card" data-profile="playtest"><span class="p-icon">🧪</span><h3>Playtest</h3><small>${ptChar ? `${escapeHtml(ptChar.name)} • Lvl ${ptChar.level}` : "Play as a kid would"}</small></button>
+      </div>`;
+    gm.querySelectorAll(".profile-card").forEach(btn => btn.addEventListener("click", () => loginAs(btn.dataset.profile)));
+    gm.classList.remove("hidden");
+  } else {
+    gm.innerHTML = "";
+    gm.classList.add("hidden");
   }
-  grid.innerHTML = cards.join("");
-  grid.querySelectorAll(".profile-card").forEach(btn => btn.addEventListener("click", () => loginAs(btn.dataset.profile)));
+  showLoginMode("signin");
   renderSyncBadge();
 }
+
+function showLoginError(msg) {
+  const err = document.getElementById("login-error");
+  err.textContent = msg;
+  err.classList.remove("hidden");
+}
+
+document.getElementById("login-form").addEventListener("submit", async e => {
+  e.preventDefault();
+  const screen = document.getElementById("profile-screen");
+  if (screen.classList.contains("loading")) return;
+  const user = document.getElementById("login-user").value;
+  const pass = document.getElementById("login-pass").value;
+  const remember = document.getElementById("login-remember").checked;
+  const btn = document.getElementById("login-submit");
+  btn.disabled = true;
+  btn.textContent = "Signing in…";
+  const res = await Auth.signIn(user, pass, remember);
+  btn.disabled = false;
+  btn.textContent = "⚔️ Sign In";
+  if (!res.ok) {
+    showLoginError(res.msg);
+    document.getElementById("login-pass").value = "";
+    return;
+  }
+  document.getElementById("login-pass").value = "";
+  document.getElementById("login-error").classList.add("hidden");
+  loginAs(res.id);
+});
+
+document.getElementById("login-show").addEventListener("click", () => {
+  const p = document.getElementById("login-pass");
+  p.type = p.type === "password" ? "text" : "password";
+});
+
+// ---------- ✨ CREATE ACCOUNT (Phase 12b) ----------
+// A kid picks their own username + password. It attaches to a kid account that has no
+// login yet: if both are open they pick "Which adventurer are you?", if one is open it's
+// used automatically, if none are open the form says to ask Dad.
+let createSlots = [];
+let createPick = null;
+
+function showLoginMode(mode) {
+  document.getElementById("login-form").classList.toggle("hidden", mode !== "signin");
+  document.getElementById("create-form").classList.toggle("hidden", mode !== "create");
+  document.querySelector("#profile-screen .subtitle").classList.toggle("hidden", mode !== "signin");
+  ["login-error", "create-error"].forEach(id => document.getElementById(id).classList.add("hidden"));
+  if (mode === "create") openCreateForm();
+}
+
+function showCreateError(msg) {
+  const err = document.getElementById("create-error");
+  err.textContent = msg;
+  err.classList.remove("hidden");
+}
+
+async function openCreateForm() {
+  const who = document.getElementById("create-who");
+  const submit = document.getElementById("create-submit");
+  ["create-user", "create-pass", "create-pass2"].forEach(id => { document.getElementById(id).value = ""; });
+  who.classList.add("hidden");
+  submit.disabled = true;
+  createPick = null;
+  createSlots = await Auth.openSlots(KID_PROFILES.map(p => p.id));
+  if (!createSlots.length) {
+    showCreateError("Every adventurer already has an account. Forgot yours? Ask Dad to reset it.");
+    return;
+  }
+  submit.disabled = false;
+  if (createSlots.length === 1) { createPick = createSlots[0]; return; }
+  who.innerHTML = `<label>Which adventurer are you?</label><div class="create-who-row">${
+    KID_PROFILES.filter(p => createSlots.includes(p.id)).map(p =>
+      `<button type="button" class="create-who-card" data-kid="${p.id}"><span>${p.icon}</span>${escapeHtml(p.label)}</button>`).join("")}</div>`;
+  who.classList.remove("hidden");
+  who.querySelectorAll(".create-who-card").forEach(btn => btn.addEventListener("click", () => {
+    createPick = btn.dataset.kid;
+    who.querySelectorAll(".create-who-card").forEach(b => b.classList.toggle("selected", b === btn));
+  }));
+}
+
+document.getElementById("login-to-create").addEventListener("click", () => showLoginMode("create"));
+document.getElementById("create-to-login").addEventListener("click", () => showLoginMode("signin"));
+document.getElementById("create-show").addEventListener("click", () => {
+  ["create-pass", "create-pass2"].forEach(id => {
+    const p = document.getElementById(id);
+    p.type = p.type === "password" ? "text" : "password";
+  });
+});
+
+document.getElementById("create-form").addEventListener("submit", async e => {
+  e.preventDefault();
+  const user = document.getElementById("create-user").value;
+  const p1 = document.getElementById("create-pass").value;
+  const p2 = document.getElementById("create-pass2").value;
+  if (!createPick) return showCreateError("Tap which adventurer you are first.");
+  if (!Auth.validUser(Auth.cleanUser(user))) return showCreateError("Username: 3–16 letters, numbers or _ (no spaces).");
+  if (p1.length < 4) return showCreateError("Password needs at least 4 letters or numbers.");
+  if (p1 !== p2) return showCreateError("The two passwords don't match — try again.");
+  const btn = document.getElementById("create-submit");
+  btn.disabled = true;
+  btn.textContent = "Creating…";
+  const res = await Auth.createAccount(createPick, user, p1, document.getElementById("create-remember").checked);
+  btn.disabled = false;
+  btn.textContent = "🐾 Start My Adventure";
+  if (!res.ok) return showCreateError(res.msg);
+  ["create-pass", "create-pass2"].forEach(id => { document.getElementById(id).value = ""; });
+  showPathboundToast("✨ Account created!", `Welcome, ${res.user}! Remember your username and password.`, "#4ade80");
+  showLoginMode("signin");
+  loginAs(res.id);
+});
 
 function renderSyncBadge() {
   let el = document.getElementById("sync-badge");
@@ -513,21 +646,28 @@ function renderSyncBadge() {
 }
 
 async function loginAs(userId) {
-  if (userId === "parent" && !isGMDevice()) return;
+  if ((userId === "parent" || userId === "playtest") && !isGMDevice()) return;
+  // Kids' accounts open only after a real sign-in (or this device's remembered one).
+  const isKid = KID_PROFILES.some(p => p.id === userId);
+  if (isKid && !(window.Auth && Auth.current && Auth.current.id === userId)) return;
+  if (!isKid && window.Auth) Auth.current = null;
   const screen = document.getElementById("profile-screen");
   screen.classList.add("loading");
 
   // Always pull the freshest copy so a laptop/tablet switch picks up progress.
   const remote = await Realm.safe(() => Realm.backend.get(`accounts/${userId}`));
   let acc = remote && remote.id ? normalizeAccount(remote) : appState.accounts[userId];
-  if (!acc) acc = userId === "parent" ? createGMAccount() : createNewPlayerAccount(userId, KID_PROFILES.find(p => p.id === userId).label);
+  if (!acc) acc = userId === "parent" ? createGMAccount() : userId === "playtest" ? createPlaytestAccount() : createNewPlayerAccount(userId, KID_PROFILES.find(p => p.id === userId).label);
+  if (userId === "playtest") acc.isPlaytest = true;
   appState.accounts[userId] = acc;
 
   currentUserId = userId;
-  try { if (userId !== "parent") localStorage.setItem(LAST_PROFILE_KEY, userId); } catch (_) {}
   screen.classList.remove("loading");
   screen.classList.add("hidden");
   document.getElementById("btn-gm-panel").classList.toggle("hidden", !acc.isGM);
+  document.getElementById("btn-playtest-panel").classList.toggle("hidden", !acc.isPlaytest);
+  document.body.classList.toggle("playtest", Boolean(acc.isPlaytest));
+  document.querySelectorAll(".modal").forEach(m => m.classList.add("hidden"));
 
   Realm.saveMyAccount(true);
   await Realm.applyInbox();
@@ -559,14 +699,67 @@ function enterWorld() {
   if (window.Zones) Zones.showBanner(Zones.current(getActiveChar()));
 }
 
-document.getElementById("btn-switch-profile").addEventListener("click", () => {
+// ---------- 👤 ACCOUNT WINDOW (Phase 12) ----------
+function signOut() {
   Realm.saveMyAccount(true);
   clearInterval(Realm._pollTimer);
   document.querySelectorAll(".modal").forEach(m => m.classList.add("hidden"));
+  if (typeof Creator !== "undefined" && Creator.close) Creator.close();
   currentUserId = null;
-  try { localStorage.removeItem(LAST_PROFILE_KEY); } catch (_) {}
+  if (window.Auth) Auth.signOut();
+  document.body.classList.add("no-hud");
+  document.body.classList.remove("playtest");
   renderProfileScreen();
+  document.getElementById("login-user").value = "";
+  document.getElementById("login-pass").value = "";
   document.getElementById("profile-screen").classList.remove("hidden");
+}
+window.signOut = signOut;
+
+function renderAccountModal() {
+  const acc = getActiveAccount();
+  const body = document.getElementById("account-body");
+  if (!acc) return;
+  const char = getActiveChar();
+  const who = acc.isGM ? "⚔️ Dad (GM)" : acc.isPlaytest ? "🧪 Playtest" : `👤 <b>${escapeHtml((Auth.current && Auth.current.user) || acc.displayName)}</b>`;
+  const kid = !acc.isGM && !acc.isPlaytest;
+  body.innerHTML = `
+    <p class="account-who">Signed in as ${who}${char ? `<br><small>Hero: ${escapeHtml(char.name)} • Lvl ${char.level} ${escapeHtml(char.charClass)}</small>` : ""}</p>
+    <button id="btn-account-signout" class="btn-action">🚪 Sign Out</button>
+    ${kid ? `<hr />
+    <h3>🔑 Change Password</h3>
+    <form id="account-pw-form" class="stack-form">
+      <input id="account-pw-old" type="password" placeholder="Old password" autocomplete="current-password" />
+      <input id="account-pw-new" type="password" placeholder="New password (4+ letters or numbers)" autocomplete="new-password" />
+      <input id="account-pw-new2" type="password" placeholder="New password again" autocomplete="new-password" />
+      <p id="account-pw-msg" class="login-error hidden"></p>
+      <button type="submit" class="btn-small">Save New Password</button>
+    </form>` : `<p><small>${acc.isGM ? "Kids' usernames + passwords live in 🛡️ GM Forge → 🔑 Player Logins." : "Back to Dad with the ⬅️ button in the 🧪 Playtest panel."}</small></p>`}}
+    ${window.Gfx ? Gfx.accountHtml() : ""}`;
+  if (window.Gfx) Gfx.bindAccount(body);
+  document.getElementById("btn-account-signout").addEventListener("click", () => {
+    if (kid && !confirm("Sign out? You'll need your username and password to come back.")) return;
+    signOut();
+  });
+  const form = document.getElementById("account-pw-form");
+  if (form) form.addEventListener("submit", async e => {
+    e.preventDefault();
+    const msg = document.getElementById("account-pw-msg");
+    const oldPw = document.getElementById("account-pw-old").value;
+    const n1 = document.getElementById("account-pw-new").value;
+    const n2 = document.getElementById("account-pw-new2").value;
+    const say = (t, ok) => { msg.textContent = t; msg.classList.remove("hidden"); msg.classList.toggle("ok", Boolean(ok)); };
+    if (n1 !== n2) return say("The two new passwords don't match.");
+    const res = await Auth.changePassword(oldPw, n1);
+    if (!res.ok) return say(res.msg);
+    form.reset();
+    say("✅ Password changed!", true);
+  });
+}
+
+document.getElementById("btn-switch-profile").addEventListener("click", () => {
+  renderAccountModal();
+  document.getElementById("modal-account").classList.remove("hidden");
 });
 
 // ---------- HUD ----------
@@ -585,7 +778,9 @@ function renderHUD() {
   document.getElementById("hud-allowance").textContent = totalUsd.toFixed(2);
   document.getElementById("hud-allowance-box").title =
     `Monthly $${acc.allowanceUsd.toFixed(2)} + Bonus $${acc.bonusAllowanceUsd.toFixed(2)}`;
-  document.getElementById("hud-allowance-box").classList.toggle("hidden", acc.isGM);
+  document.getElementById("hud-allowance-box").classList.toggle("hidden", acc.isGM || Boolean(acc.isPlaytest));
+  const ptBtn = document.getElementById("btn-playtest-panel");
+  if (ptBtn && acc.isPlaytest) ptBtn.textContent = acc.gmPowers ? "🧪 Playtest • 🛡️ ON" : "🧪 Playtest";
   document.getElementById("hud-boost-badge").classList.toggle("hidden", !(Date.now() < acc.lootBoostUntil));
 }
 
@@ -603,6 +798,8 @@ window.pushRealmChat = function (sender, text, isGM = false) {
   appState.devChat.push(msg);
   if (appState.devChat.length > 60) appState.devChat.shift();
   renderChat();
+  const acc = typeof getActiveAccount === "function" ? getActiveAccount() : null;
+  if (acc && acc.isPlaytest) return; // 🧪 Playtest messages stay on Dad's screen
   Realm.pushChat(msg);
 };
 
@@ -665,9 +862,10 @@ joyZone.addEventListener("touchcancel", endJoy);
 window.addEventListener("DOMContentLoaded", async () => {
   document.getElementById("profile-screen").classList.add("loading");
   await Realm.loadAll();
-  document.getElementById("profile-screen").classList.remove("loading");
+  // Phase 12: the old "last profile" auto-login is gone — devices now remember a real sign-in.
+  try { localStorage.removeItem(LAST_PROFILE_KEY); } catch (_) {}
   renderProfileScreen();
-  let last = null;
-  try { last = localStorage.getItem(LAST_PROFILE_KEY); } catch (_) {}
-  if (last && KID_PROFILES.some(p => p.id === last)) loginAs(last);
+  const resumeId = window.Auth ? await Auth.resume() : null;
+  document.getElementById("profile-screen").classList.remove("loading");
+  if (resumeId) loginAs(resumeId);
 });

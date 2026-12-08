@@ -21,7 +21,7 @@
     try {
       renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
     } catch (e) { console.warn("Pathbound: battle stage unavailable", e); return false; }
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setPixelRatio(window.Gfx ? Gfx.pixelRatio() : Math.min(window.devicePixelRatio || 1, 2));
     renderer.outputEncoding = THREE.sRGBEncoding;
     box.appendChild(renderer.domElement);
     scene = new THREE.Scene();
@@ -257,5 +257,6 @@
     if (scene) clearFighters();
   }
 
-  window.BattleStage = { open, react, breakFree, end, close, isOpen: () => isOpen };
+  function setPixelRatio(r) { if (renderer) renderer.setPixelRatio(r); }
+  window.BattleStage = { open, react, breakFree, end, close, setPixelRatio, isOpen: () => isOpen };
 })();

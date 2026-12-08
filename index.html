@@ -11,7 +11,7 @@
   <!-- TOP HUD BAR -->
   <header id="top-hud" class="hud-bar">
     <div class="hud-left">
-      <button id="btn-switch-profile" class="btn-pill">Switch Profile</button>
+      <button id="btn-switch-profile" class="btn-pill" title="Account / Sign out">👤 Account</button>
       <div class="char-badge">
         <span id="hud-char-name">Hero</span>
         <span id="hud-char-meta" class="sub-tag">Lvl 1 • Beastmaster</span>
@@ -37,6 +37,7 @@
       <button class="nav-btn" data-modal="modal-chores">📜 Chores</button>
       <button class="nav-btn" data-modal="modal-shop">🏪 Shop</button>
       <button id="btn-gm-panel" class="nav-btn gm-only hidden" data-modal="modal-gm">🛡️ GM Forge</button>
+      <button id="btn-playtest-panel" class="nav-btn gm-only playtest-btn hidden" data-modal="modal-playtest">🧪 Playtest</button>
     </div>
   </header>
 
@@ -54,6 +55,8 @@
       <div id="camera-touch-zone"></div>
       <div class="action-buttons-right">
         <button id="btn-touch-interact" class="touch-circle interact hidden">!</button>
+        <button id="btn-touch-sprint" class="touch-circle sprint" title="Sprint (hold Shift)">🏃</button>
+        <button id="btn-touch-mount" class="touch-circle mount hidden" title="Ride your mount (R)">🐎</button>
         <button id="btn-touch-jump" class="touch-circle jump">▲</button>
         <button id="btn-touch-zoom" class="touch-circle zoom" title="Zoom Camera">🔍</button>
       </div>
@@ -63,6 +66,10 @@
     <div id="minimap-wrap" title="World Map (M)">
       <canvas id="minimap" width="150" height="150"></canvas>
     </div>
+    <!-- Phase 10: exploration % + the named place you're standing in -->
+    <div id="explore-pill" class="explore-pill hidden"></div>
+    <!-- Phase 13: Stamina for sprinting -->
+    <div id="stamina-bar" class="stamina-bar hidden" title="Stamina"><div></div><span>🏃</span></div>
     <div id="zone-banner" class="zone-banner"></div>
     <div id="zone-fade" class="zone-fade"></div>
 
@@ -80,13 +87,61 @@
     </aside>
   </main>
 
-  <!-- PROFILE SELECTOR OVERLAY -->
+  <!-- Phase 12: SIGN-IN SCREEN (like a regular online game — no list of players) -->
   <div id="profile-screen" class="overlay-screen">
-    <div class="profile-box">
-      <h1>Welcome to Pathbound</h1>
-      <p class="subtitle">Who's playing?</p>
-      <div class="profile-grid"></div>
+    <div class="profile-box login-box">
+      <div class="login-crest">🐾</div>
+      <h1>Pathbound</h1>
+      <p class="subtitle">Sign in to your adventure</p>
+      <form id="login-form" class="login-form" autocomplete="on">
+        <label for="login-user">Username</label>
+        <input id="login-user" type="text" maxlength="16" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="Your username" />
+        <label for="login-pass">Password</label>
+        <div class="login-pass-row">
+          <input id="login-pass" type="password" maxlength="40" autocomplete="current-password" placeholder="Your password" />
+          <button type="button" id="login-show" class="login-eye" title="Show password">👁️</button>
+        </div>
+        <label class="login-remember"><input id="login-remember" type="checkbox" checked /> Keep me signed in on this device</label>
+        <p id="login-error" class="login-error hidden"></p>
+        <button type="submit" id="login-submit" class="btn-action login-submit">⚔️ Sign In</button>
+        <p class="login-help">Forgot your password? Ask Dad to reset it.</p>
+        <div class="login-divider"><span>New adventurer?</span></div>
+        <button type="button" id="login-to-create" class="btn-pill login-alt">✨ Create Account</button>
+      </form>
+      <!-- Phase 12b: kids make their own login -->
+      <form id="create-form" class="login-form hidden" autocomplete="off">
+        <h2 class="create-title">✨ Create Your Account</h2>
+        <p class="create-sub">Pick a username and a secret password. You'll use them to sign in on any device.</p>
+        <div id="create-who" class="create-who hidden"></div>
+        <label for="create-user">Username</label>
+        <input id="create-user" type="text" maxlength="16" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="3–16 letters or numbers" />
+        <small class="create-hint">Letters, numbers and _ only — no spaces.</small>
+        <label for="create-pass">Password</label>
+        <div class="login-pass-row">
+          <input id="create-pass" type="password" maxlength="40" autocomplete="new-password" placeholder="At least 4 letters or numbers" />
+          <button type="button" id="create-show" class="login-eye" title="Show password">👁️</button>
+        </div>
+        <label for="create-pass2">Password again</label>
+        <input id="create-pass2" type="password" maxlength="40" autocomplete="new-password" placeholder="Type it once more" />
+        <label class="login-remember"><input id="create-remember" type="checkbox" checked /> Keep me signed in on this device</label>
+        <p id="create-error" class="login-error hidden"></p>
+        <button type="submit" id="create-submit" class="btn-action login-submit">🐾 Start My Adventure</button>
+        <button type="button" id="create-to-login" class="btn-pill login-alt">⬅️ I already have an account</button>
+      </form>
+      <!-- Only on Dad's GM device -->
+      <div id="login-gm" class="login-gm hidden"></div>
       <p class="profile-loading">Loading your realm…</p>
+    </div>
+  </div>
+
+  <!-- Phase 12: 👤 ACCOUNT (sign out / change password) -->
+  <div id="modal-account" class="modal hidden">
+    <div class="modal-content account-content">
+      <div class="modal-header">
+        <h2>👤 Account</h2>
+        <button class="close-modal">✕</button>
+      </div>
+      <div id="account-body"></div>
     </div>
   </div>
 
@@ -264,7 +319,7 @@
   <div id="modal-shop" class="modal hidden">
     <div class="modal-content">
       <div class="modal-header">
-        <h2>🏪 Gear Sets &amp; Mystery Eggs (Pet Coins Only)</h2>
+        <h2>🏪 Shop — Mounts, Outfits &amp; Gear Sets (Pet Coins Only)</h2>
         <button class="close-modal">✕</button>
       </div>
       <div id="shop-items-list" class="grid-list"></div>
@@ -363,6 +418,20 @@
           <button id="btn-gm-journey-reset" class="btn-small">🧭 Restart My Journey</button>
           <button id="btn-gm-bounties" class="btn-small">📋 Finish My Bounties</button>
           <button id="btn-gm-bounties-new" class="btn-small">📋 New Bounties</button>
+          <button id="btn-gm-side-finish" class="btn-small">📜 Finish My Side Quest Steps</button>
+          <button id="btn-gm-side-reset" class="btn-small">📜 Reset My Side Quests</button>
+          <button id="btn-gm-tips-reset" class="btn-small">💡 Show First-Time Tips Again</button>
+          <hr />
+          <h3>🧪 Play as a Kid</h3>
+          <p><small>Switches to the hidden 🧪 Playtest profile — a fresh hero that plays exactly like the kids' (creator → tutorial → Fablewood/Starlight), minus chores. Flip <b>GM Powers</b> on there to fix things, off to keep playing fair. The kids never see it.</small></p>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            <button id="btn-gm-playtest" class="btn-action">🧪 Play as a Kid</button>
+            <button id="btn-gm-playtest-reset" class="btn-small">🔄 Restart Playtest</button>
+          </div>
+          <hr />
+          <h3>🔑 Player Logins</h3>
+          <p><small>Each kid signs in with their own username + password (the sign-in screen never lists players). Their device remembers them if "Keep me signed in" is ticked.</small></p>
+          <div id="gm-logins"></div>
           <hr />
           <h3>🧪 Testing</h3>
           <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
@@ -377,6 +446,17 @@
     </div>
   </div>
 
+  <!-- Phase 10: 🧪 PLAYTEST PANEL (Dad playing as a kid) -->
+  <div id="modal-playtest" class="modal hidden">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h2>🧪 Playtest — Playing as a Kid</h2>
+        <button class="close-modal">✕</button>
+      </div>
+      <div id="playtest-body"></div>
+    </div>
+  </div>
+
   <!-- PRINT-ONLY MONTHLY ALLOWANCE STATEMENT -->
   <section id="print-statement-area" class="print-only"></section>
 
@@ -387,6 +467,7 @@
   <script src="js/config.js"></script>
   <script src="js/data.js"></script>
   <script src="js/hero.js"></script>
+  <script src="js/auth.js"></script>
   <script src="js/state.js"></script>
   <script src="js/petmastery.js"></script>
   <script src="js/balance.js"></script>
@@ -394,6 +475,7 @@
   <script src="js/spire.js"></script>
   <script src="js/spireshop.js"></script>
   <script src="js/loops.js"></script>
+  <script src="js/graphics.js"></script>
   <script src="js/world3d.js"></script>
   <script src="js/battlestage.js"></script>
   <script src="js/combat.js"></script>
@@ -402,5 +484,9 @@
   <script src="js/onboarding.js"></script>
   <script src="js/zones.js"></script>
   <script src="js/journey.js"></script>
+  <script src="js/explore.js"></script>
+  <script src="js/sidequests.js"></script>
+  <script src="js/travel.js"></script>
+  <script src="js/tips.js"></script>
 </body>
 </html>

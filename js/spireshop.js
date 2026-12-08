@@ -48,7 +48,7 @@
       ["petAura", "heroAura"].forEach(k => { if (typeof c.cosmetics[k] !== "string") c.cosmetics[k] = ""; });
     });
   }
-  const owns = (acc, id) => Boolean(acc && (acc.isGM || acc.cosmetics.owned.includes(id)));
+  const owns = (acc, id) => Boolean(acc && (hasGMPowers(acc) || acc.cosmetics.owned.includes(id)));
 
   // The aura definition this hero is wearing (or null).
   function auraFor(char, kind) {
@@ -67,7 +67,7 @@
   // ---------- BUY / EQUIP ----------
   function lockReason(acc, char, item) {
     const best = char && char.spire ? Number(char.spire.floor) || 0 : 0;
-    if (item.floor && best < item.floor && !(acc && acc.isGM)) return `Reach Spire Floor ${item.floor}`;
+    if (item.floor && best < item.floor && !hasGMPowers(acc)) return `Reach Spire Floor ${item.floor}`;
     return "";
   }
 

@@ -20,7 +20,9 @@ const Creator = (() => {
     el("creator-name-row").classList.toggle("hidden", mode === "edit");
     el("creator-class-row").classList.toggle("hidden", mode === "edit");
     el("creator-confirm").textContent = mode === "edit" ? "Save Look" : "Begin Adventure ➜";
-    el("creator-cancel").classList.toggle("hidden", mode !== "edit");
+    // Phase 12: on a brand-new account the button signs out (wrong account? go back to sign-in).
+    el("creator-cancel").classList.remove("hidden");
+    el("creator-cancel").textContent = mode === "edit" ? "Cancel" : "🚪 Sign Out";
     el("creator-name").value = draft.name;
     renderOptions();
     startPreview();
@@ -149,7 +151,7 @@ const Creator = (() => {
     if (!preview) {
       const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
       renderer.outputEncoding = THREE.sRGBEncoding;
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      renderer.setPixelRatio(window.Gfx ? Gfx.pixelRatio() : Math.min(window.devicePixelRatio || 1, 2));
       const scene = new THREE.Scene();
       scene.add(new THREE.HemisphereLight(0xffffff, 0x445566, 1.0));
       const key = new THREE.DirectionalLight(0xfff4e0, 1.1);
@@ -240,7 +242,9 @@ const Creator = (() => {
 
   document.addEventListener("DOMContentLoaded", () => {
     el("creator-confirm").addEventListener("click", confirm);
-    el("creator-cancel").addEventListener("click", close);
+    el("creator-cancel").addEventListener("click", () => {
+      if (mode === "new" && window.signOut) window.signOut(); else close();
+    });
     el("creator-name").addEventListener("input", e => { draft.name = e.target.value; });
   });
 

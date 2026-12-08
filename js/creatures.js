@@ -426,10 +426,48 @@
     }
   }
 
+  // Phase 14: where the top of the head is (world space) + the Head bone, so a
+  // Guardian's crown can sit on its head instead of floating over a long body.
+  // Uses the vertices weighted to the Head bone (and its children) in the current pose.
+  function headTop(root) {
+    const h = root && root.creatureHandle;
+    if (!h || !h.model) return null;
+    let head = null;
+    h.model.traverse(o => { if (!head && o.isBone && /^head$/i.test(o.name)) head = o; });
+    if (!head) h.model.traverse(o => { if (!head && o.isBone && /head/i.test(o.name)) head = o; });
+    if (!head) return null;
+    root.updateWorldMatrix(true, true); // parents too — the arena may have just moved onto the terrain
+    const headBones = new Set(); head.traverse(o => { if (o.isBone) headBones.add(o); });
+    const v = new THREE.Vector3(), best = new THREE.Vector3(), sum = new THREE.Vector3();
+    let maxY = -Infinity, n = 0;
+    h.model.traverse(m => {
+      if (!m.isSkinnedMesh || !m.skeleton) return;
+      const pos = m.geometry.attributes.position, si = m.geometry.attributes.skinIndex, sw = m.geometry.attributes.skinWeight;
+      if (!pos || !si || !sw) return;
+      const bones = m.skeleton.bones;
+      const comp = (a, i, k) => (k === 0 ? a.getX(i) : k === 1 ? a.getY(i) : k === 2 ? a.getZ(i) : a.getW(i));
+      for (let i = 0; i < pos.count; i++) {
+        let w = 0;
+        for (let k = 0; k < 4; k++) if (headBones.has(bones[comp(si, i, k)])) w += comp(sw, i, k);
+        if (w < 0.5) continue;
+        v.fromBufferAttribute(pos, i);
+        (m.applyBoneTransform || m.boneTransform).call(m, i, v);
+        v.applyMatrix4(m.matrixWorld);
+        sum.add(v); n++;
+        if (v.y > maxY) { maxY = v.y; best.copy(v); }
+      }
+    });
+    if (!n) return null;
+    sum.multiplyScalar(1 / n);
+    return { bone: head, point: new THREE.Vector3(sum.x, maxY, sum.z) };
+  }
+
   function dispose(root) {
     const h = root && root.creatureHandle; if (!h) return;
     h.disposed = true;
     if (h.mixer) h.mixer.stopAllAction();
+    // Phase 14: free the per-creature bone texture (it leaked ~80 GPU textures per zone).
+    root.traverse(o => { if (o.isSkinnedMesh && o.skeleton) o.skeleton.dispose(); });
     const i = instances.indexOf(h);
     if (i >= 0) instances.splice(i, 1);
     if (root.parent) root.parent.remove(root);
@@ -508,6 +546,7 @@
     MODELS, SPECIES, specFor, create, setMoving, play, die, revive, update, dispose, preload,
     portrait, portraitHtml, loadModel,
     shrink: root => { const h = root && root.creatureHandle; if (h) { h.dead = true; addEffect(h, "shrink", 0.6); } },
-    topY: root => { const h = root && root.creatureHandle; return h && h.topY != null ? h.topY : 1; }
+    topY: root => { const h = root && root.creatureHandle; return h && h.topY != null ? h.topY : 1; },
+    headTop
   };
 })();

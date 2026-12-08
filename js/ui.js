@@ -7,7 +7,7 @@ window.onModalOpened = function(modalId) {
   if (modalId === "modal-pets") renderPetSanctuary();
   if (modalId === "modal-chores") renderChoreBoard();
   if (modalId === "modal-shop") renderShop();
-  if (modalId === "modal-gm") renderGMPanel();
+  if (modalId === "modal-gm") { renderGMPanel(); renderGMLogins(); }
 };
 
 // Rolls daily chores over at midnight (local time).
@@ -342,6 +342,7 @@ function renderChoreBoard() {
 window.submitChore = function(choreId) {
   const acc = getActiveAccount();
   if (!acc) return;
+  if (acc.isPlaytest) { showPathboundToast("🧪 Playtest", "Chores are switched off in Playtest — they'd land in your approval queue.", "#94a3b8"); return; }
   ensureDailyAndQuestState(acc);
 
   if (acc.completedTodayChoreIds.includes(choreId)) {
@@ -431,7 +432,8 @@ function renderShop() {
       </div>`;
   }).join("");
 
-  list.innerHTML = `<h3 style="grid-column:1/-1;">👕 Wardrobe</h3>${wardrobe}<h3 style="grid-column:1/-1;margin-top:8px;">⚔️ Gear Sets</h3>` + GAME_DATA.gearSets.map(set => {
+  const mounts = window.Travel ? Travel.shopHtml(acc, char) : "";
+  list.innerHTML = `${mounts}<h3 style="grid-column:1/-1;margin-top:8px;">👕 Wardrobe</h3>${wardrobe}<h3 style="grid-column:1/-1;margin-top:8px;">⚔️ Gear Sets</h3>` + GAME_DATA.gearSets.map(set => {
     const ownedPieces = (char.equippedSets && char.equippedSets[set.id]) || 0;
     return `
       <div class="item-card">
@@ -566,6 +568,55 @@ function renderGMPanel() {
   ensureGMCustomQuestBox();
 }
 
+// Phase 12: 🔑 Player Logins — Dad sets each kid's username + password.
+async function renderGMLogins() {
+  const box = document.getElementById("gm-logins");
+  if (!box || !window.Auth) return;
+  const names = await Auth.usernamesById();
+  box.innerHTML = KID_PROFILES.map(p => {
+    const user = names[p.id];
+    const acc = appState.accounts[p.id];
+    const char = acc && acc.characters[acc.activeSlotIndex];
+    return `<div class="gm-login-row" data-kid="${p.id}">
+      <div class="gm-login-head">${p.icon} <b>${p.label}</b>${char ? ` <small>(${escapeHtml(char.name)} • Lvl ${char.level})</small>` : ""}
+        — ${user ? `username <b class="gm-login-user">${escapeHtml(user)}</b>` : `<span class="gm-login-none">no login yet — they can make one with ✨ Create Account, or set it here</span>`}</div>
+      <div class="gm-login-form">
+        <input type="text" class="gm-login-name" maxlength="16" placeholder="Username" value="${escapeHtml(user || "")}" autocapitalize="none" autocomplete="off" />
+        <input type="text" class="gm-login-pass" maxlength="40" placeholder="${user ? "New password" : "Password"}" autocomplete="off" />
+        <button class="btn-small gm-login-save">💾 ${user ? "Update" : "Set"} Login</button>
+        ${user ? `<button class="btn-small gm-login-kick" title="Every device they're signed in on has to sign in again">🚪 Sign Out All Devices</button>
+        <button class="btn-small gm-login-remove" title="Frees this account so they can make a new login on the sign-in screen (progress is kept)">🗑️ Remove Login</button>` : ""}
+      </div>
+      <small class="gm-login-msg"></small>
+    </div>`;
+  }).join("");
+  box.querySelectorAll(".gm-login-row").forEach(row => {
+    const id = row.dataset.kid;
+    const msg = row.querySelector(".gm-login-msg");
+    row.querySelector(".gm-login-save").addEventListener("click", async () => {
+      const name = row.querySelector(".gm-login-name").value;
+      const pass = row.querySelector(".gm-login-pass").value;
+      const res = await Auth.gmSetLogin(id, name, pass);
+      if (!res.ok) { msg.textContent = `⚠️ ${res.msg}`; return; }
+      showPathboundToast("🔑 Login saved", `${KID_PROFILES.find(p => p.id === id).label} signs in as "${res.user}".`, "#4ade80");
+      renderGMLogins();
+    });
+    const kick = row.querySelector(".gm-login-kick");
+    if (kick) kick.addEventListener("click", async () => {
+      if (!confirm("Sign them out on every device? They'll need their username + password to get back in.")) return;
+      const res = await Auth.gmSignOutEverywhere(id);
+      msg.textContent = res.ok ? "✅ Signed out everywhere (takes effect next time the game opens)." : `⚠️ ${res.msg}`;
+    });
+    const remove = row.querySelector(".gm-login-remove");
+    if (remove) remove.addEventListener("click", async () => {
+      if (!confirm("Remove this login? Their progress stays. They (or you) can then make a new username + password — on the sign-in screen with ✨ Create Account, or here.")) return;
+      await Auth.gmRemoveLogin(id);
+      showPathboundToast("🗑️ Login removed", "That account can make a new login now.", "#facc15");
+      renderGMLogins();
+    });
+  });
+}
+
 window.approveChore = function(reqId) {
   const idx = appState.pendingApprovals.findIndex(r => r.id === reqId);
   if (idx === -1) return;
@@ -675,6 +726,10 @@ document.getElementById("btn-gm-journey-skip").addEventListener("click", () => {
 document.getElementById("btn-gm-journey-reset").addEventListener("click", () => { if (window.Journey) Journey.gmReset(); });
 document.getElementById("btn-gm-bounties").addEventListener("click", () => { if (window.Journey) Journey.gmFinishBounties(); });
 document.getElementById("btn-gm-bounties-new").addEventListener("click", () => { if (window.Journey) Journey.gmNewBounties(); });
+// Phase 11: side quests + first-time tips.
+document.getElementById("btn-gm-side-finish").addEventListener("click", () => { if (window.SideQuests) SideQuests.gmFinish(); });
+document.getElementById("btn-gm-side-reset").addEventListener("click", () => { if (window.SideQuests) SideQuests.gmReset(); });
+document.getElementById("btn-gm-tips-reset").addEventListener("click", () => { if (window.Tips) Tips.gmReset(); });
 
 document.getElementById("btn-gm-rift").addEventListener("click", () => {
   appState.crossoverActive = !appState.crossoverActive;
@@ -713,3 +768,112 @@ document.getElementById("btn-print-statement").addEventListener("click", () => {
   `;
   window.print();
 });
+
+// =====================================================================
+// 6. PHASE 10 — 🧪 PLAYTEST ("Play as a Kid")
+// Dad's GM Forge switches to a hidden kid-style profile. It plays exactly like the
+// kids' game (no GM bypasses) until he flips GM Powers on to fix something.
+// =====================================================================
+window.Playtest = (function () {
+  function switchTo(userId) {
+    Realm.saveMyAccount(true);
+    clearInterval(Realm._pollTimer);
+    document.querySelectorAll(".modal").forEach(m => m.classList.add("hidden"));
+    if (typeof Creator !== "undefined" && Creator.close) Creator.close();
+    loginAs(userId);
+  }
+
+  async function restart() {
+    if (!confirm("Erase the 🧪 Playtest hero and start a brand-new run at character creation?")) return;
+    const fresh = createPlaytestAccount();
+    fresh.updatedAt = Date.now() + 60000;
+    fresh.updatedBy = "gm-reset";
+    await Realm.safe(() => Realm.backend.set("accounts/playtest", fresh));
+    appState.accounts.playtest = fresh;
+    showPathboundToast("🧪 Playtest reset", "Starting a fresh run…", "#a78bfa");
+    switchTo("playtest");
+  }
+
+  function setPowers(on) {
+    const acc = getActiveAccount();
+    if (!acc || !acc.isPlaytest) return;
+    acc.gmPowers = Boolean(on);
+    saveState();
+    renderHUD();
+    if (window.refreshZonePortals) window.refreshZonePortals();
+    if (window.refreshSpireGate) window.refreshSpireGate();
+    render();
+    showPathboundToast(on ? "🛡️ GM Powers ON" : "🧪 GM Powers OFF",
+      on ? "Zones, warps, outfits & cosmetics unlocked. Tools below are live." : "Back to playing exactly like the kids.", on ? "#facc15" : "#a78bfa");
+  }
+
+  function tool(fn) {
+    const acc = getActiveAccount();
+    if (!hasGMPowers(acc)) return showPathboundToast("🧪 Playtest", "Turn GM Powers on first.", "#94a3b8");
+    fn(acc);
+    saveState();
+    renderHUD();
+    if (window.refreshPathboundLoops) window.refreshPathboundLoops();
+    render();
+  }
+
+  const TOOLS = {
+    coins: () => tool(acc => { acc.coins += 500; showPathboundToast("🪙 +500 Pet Coins", "Playtest top-up", "#facc15"); }),
+    level: () => tool(acc => { Progression.levelUpChar(acc, getActiveChar()); if (getActivePet()) Progression.levelUpPet(acc, getActivePet()); }),
+    supplies: () => tool(acc => { acc.captureOrbs += 5; acc.petTreats += 5; acc.starShards += 3; showPathboundToast("🎒 Supplies", "🔮 +5 Orbs • 🍖 +5 Treats • ✨ +3 Shards", "#38bdf8"); }),
+    skip: () => tool(() => { if (window.Journey) Journey.gmSkip(); }),
+    bounties: () => tool(() => { if (window.Journey) Journey.gmFinishBounties(); }),
+    keys: () => tool(() => { if (window.Spire) Spire.gmRefillKeys(); }),
+    reveal: () => tool(() => { if (window.Explore) Explore.gmRevealZone(); }),
+    side: () => tool(() => { if (window.SideQuests) SideQuests.gmFinish(); }),
+    sideReset: () => tool(() => { if (window.SideQuests) SideQuests.gmReset(); }),
+    tips: () => tool(() => { if (window.Tips) Tips.gmReset(); }),
+    path: () => tool(acc => {
+      // Skip the tutorial straight to the Path Stone (handy for re-testing Paths).
+      if (acc.onboarding.stage === "tutorial") { acc.onboarding.stage = "pathWait"; if (window.Onboarding) Onboarding.refresh(); showPathboundToast("🧪 Tutorial skipped", "Go touch the Path Stone.", "#a78bfa"); }
+      else showPathboundToast("🧪 Playtest", "Only works during the tutorial.", "#94a3b8");
+    })
+  };
+
+  function render() {
+    const body = document.getElementById("playtest-body");
+    const acc = getActiveAccount();
+    if (!body || !acc || !acc.isPlaytest) return;
+    const char = getActiveChar();
+    const on = Boolean(acc.gmPowers);
+    const where = !char ? "Character creation" : acc.onboarding.stage !== "done" ? "Hatchling Meadow tutorial" :
+      `${escapeHtml(char.name)} • Lvl ${char.level} • ${window.Zones ? Zones.current(char).name : ""}`;
+    const btn = (id, label) => `<button class="btn-small" ${on ? "" : "disabled"} onclick="Playtest.tools.${id}()">${label}</button>`;
+    body.innerHTML = `
+      <p class="pt-note">You're playing the hidden 🧪 <b>Playtest</b> profile — same game the kids get, chores skipped. Nothing here shows up for them (chat and leaderboards stay hidden).</p>
+      <div class="pt-where">📍 ${where}</div>
+      <div class="pt-switch ${on ? "on" : ""}" onclick="Playtest.setPowers(${!on})" role="switch" aria-checked="${on}">
+        <div class="pt-knob"></div>
+        <div class="pt-label"><b>🛡️ GM Powers: ${on ? "ON" : "OFF"}</b><br><small>${on
+          ? "Zones & Spire unlocked, warp anywhere, all outfits & cosmetics. Turn off to play fair again."
+          : "Playing exactly like the kids. Turn on to fix or skip something."}</small></div>
+      </div>
+      <h3>🛠️ Fix-it Tools ${on ? "" : "<small>(turn GM Powers on)</small>"}</h3>
+      <div class="pt-tools">
+        ${btn("coins", "🪙 +500 Coins")}${btn("level", "⬆️ +1 Hero & Pet Level")}${btn("supplies", "🎒 Orbs, Treats & Shards")}
+        ${btn("skip", "🧭 Skip Journey Step")}${btn("bounties", "📋 Finish Bounties")}${btn("keys", "🗝️ Refill Spire Keys")}
+        ${btn("reveal", "🗺️ Reveal This Zone's Map")}${btn("path", "🐣 Skip Tutorial → Path Stone")}
+        ${btn("side", "📜 Finish Side Quest Steps")}${btn("sideReset", "📜 Reset Side Quests")}${btn("tips", "💡 Show Tips Again")}
+      </div>
+      <hr />
+      <div class="pt-tools">
+        <button class="btn-action" onclick="Playtest.switchTo('parent')">⬅️ Back to Dad (GM)</button>
+        <button class="btn-small" onclick="Playtest.restart()">🔄 Restart Playtest</button>
+      </div>`;
+  }
+
+  document.getElementById("btn-gm-playtest").addEventListener("click", () => switchTo("playtest"));
+  document.getElementById("btn-gm-playtest-reset").addEventListener("click", restart);
+  const prevOpened = window.onModalOpened;
+  window.onModalOpened = function (modalId) {
+    if (prevOpened) prevOpened(modalId);
+    if (modalId === "modal-playtest") render();
+  };
+
+  return { switchTo, restart, setPowers, render, tools: TOOLS };
+})();
