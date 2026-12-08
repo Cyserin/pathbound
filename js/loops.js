@@ -76,7 +76,7 @@
       "border-radius:10px",
       "box-shadow:0 10px 25px rgba(0,0,0,0.45)",
       "font-family:system-ui,-apple-system,sans-serif",
-      "transition:opacity 0.35s ease, transform 0.35s ease",
+      "transition:opacity 0.45s ease, transform 0.45s ease",
       "opacity:0",
       "transform:translateX(16px)"
     ].join(";");
@@ -95,7 +95,7 @@
     setTimeout(() => {
       card.style.opacity = "0";
       card.style.transform = "translateX(16px)";
-      setTimeout(() => card.remove(), 380);
+      setTimeout(() => card.remove(), 450);
     }, 7000);
   }
 
@@ -366,6 +366,11 @@
       ? `Evolve (${nextTier.shardCost}✨ / Lvl ${nextTier.minLevel})`
       : "Max Rank";
 
+    const recentDrops = acc.lootLog.slice(0, 2);
+    const dropsHtml = recentDrops.length
+      ? recentDrops.map(d => `<div style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">• ${d.item} <span style="color:#94a3b8;">(${d.source})</span></div>`).join("")
+      : `<div style="color:#94a3b8;">• No drops yet — gather nodes, win trials, or unlock chests!</div>`;
+
     panel.innerHTML = `
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
         <strong style="color:#facc15;font-size:13px;">${pet.name} • Lvl ${pet.level}</strong>
@@ -374,8 +379,12 @@
       <div style="font-size:11px;color:#cbd5e1;margin-bottom:6px;">
         Bond: <strong>${pet.bond}/100</strong> • 🍖 ${acc.petTreats} • ✨ ${acc.starShards} • 🔥 ${acc.choreStreak}x
       </div>
-      <div style="font-size:11px;color:#93c5fd;margin-bottom:8px;">
+      <div style="font-size:11px;color:#93c5fd;margin-bottom:6px;">
         Monthly: <strong>$${acc.allowanceUsd.toFixed(2)}</strong> • Bonus: <strong>$${acc.bonusAllowanceUsd.toFixed(2)}</strong>
+      </div>
+      <div style="font-size:11px;color:#e2e8f0;background:rgba(30,41,59,0.75);border-radius:8px;padding:6px 8px;margin-bottom:8px;line-height:1.35;">
+        <div style="font-weight:700;color:#fde047;margin-bottom:2px;">🎒 Recent Drops</div>
+        ${dropsHtml}
       </div>
       <div style="display:flex;gap:6px;flex-wrap:wrap;">
         <button onclick="feedActivePetTreat()" style="flex:1;padding:6px 8px;border-radius:8px;border:1px solid #fb923c;background:#431407;color:#fed7aa;font-size:11px;font-weight:700;cursor:pointer;">
@@ -396,7 +405,7 @@
       "position:fixed",
       "left:14px",
       "bottom:14px",
-      "width:275px",
+      "width:285px",
       "background:rgba(15,23,42,0.9)",
       "border:1px solid rgba(148,163,184,0.35)",
       "border-radius:12px",
