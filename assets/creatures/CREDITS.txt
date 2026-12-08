@@ -1,0 +1,15 @@
+Pathbound creature models — all CC0 1.0 (public domain). Thank you!
+
+By Quaternius (https://quaternius.com) — CC0 1.0
+  animal_*.glb        Ultimate Animated Animal Pack
+  blob_*.glb          Platformer Game Kit (Bee, Crab, Enemy)
+  critter_frog/rat/snake/spider/wasp.glb   Easy Enemy Pack
+  cute_*.glb          Cute Animated Monsters (Aug 2020) — converted FBX -> GLB with textures
+  dino_*.glb          Animated Dinosaur Pack
+  sea_*.glb           Animated Fish Pack (Manta Ray, Whale)
+  space_*.glb, mech_*.glb   Ultimate Space Kit (enemies and mechs)
+
+By Snabisch (https://opengameart.org/content/rabbit-0) — CC0 1.0
+  critter_rabbit.glb  Rabbit
+
+One model can play several species: js/creatures.js recolors it per species.

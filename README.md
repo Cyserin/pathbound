@@ -8,6 +8,8 @@ A 3D pet-collecting exploration game where real-life chores earn allowance, coin
 - `js/config.js` — Firebase cloud-save address and realm settings (the only file to edit by hand)
 - `js/state.js` — accounts, cloud sync, profile login
 - `js/hero.js` — animated characters (KayKit Adventurers, CC0)
+- `js/creatures.js` — animated pet / wild / Guardian models, species recolors, menu portraits
+- `js/battlestage.js` — the 3D face-off at the top of the battle window
 - `js/creator.js` — character creator
 - `js/onboarding.js` — Hatchling Meadow tutorial, egg hatching, Path choice
 - `js/world3d.js` — 3D world, movement, roaming creatures, gathering
@@ -19,3 +21,4 @@ The game must be opened from a web address (GitHub Pages, or a local server),
 not by double-clicking `index.html`, because browsers block loading 3D model files that way.
 
 Character models: KayKit Character Pack: Adventurers by Kay Lousberg (CC0) — see `assets/characters/KayKit_LICENSE.txt`.
+Creature models: Quaternius packs and a rabbit by Snabisch (all CC0) — see `assets/creatures/CREDITS.txt`.

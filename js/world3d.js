@@ -255,8 +255,13 @@ function isImageArt(art) {
   );
 }
 
-window.renderArtHtml = function(art, label = "Art") {
+window.renderArtHtml = function(art, label = "Art", species = null) {
   const value = art || "🦊";
+  // Creatures with a 3D model show a rendered portrait instead of the emoji.
+  if (species && !isImageArt(value) && window.Creatures) {
+    const html = Creatures.portraitHtml(species, value, label);
+    if (html) return html;
+  }
   if (isImageArt(value)) {
     return `<img src="${value}" alt="${label}" />`;
   }
@@ -462,6 +467,7 @@ function buildThemeWorld() {
   scene.add(playerMesh);
 
   if (hasUser) {
+    if (petGroup) { scene.remove(petGroup); petGroup = null; } // new zone: start fresh beside the player
     createPetBillboard(getActivePet());
   }
 
@@ -899,12 +905,14 @@ function createGuardianArena(x, z, zone) {
   }
   arenaGroup.position.set(x, 0, z);
   propsGroup.add(arenaGroup);
+  let crown = null;
 
-  const saved = petLimbs;
-  const mesh = createSculptedPetMesh({ name: g.species, role: g.role, art: g.art });
-  petLimbs = saved;
+  const mesh = createCreatureMesh({ species: g.species, role: g.role, art: g.art }, {
+    // Sit the crown on top of the real model once it has loaded.
+    onReady: h => { h.fx.add(crown); crown.position.set(0, Creatures.topY(mesh) - h.baseY + 0.02, 0); }
+  });
   mesh.scale.setScalar(2.3);
-  const crown = new THREE.Group();
+  crown = new THREE.Group();
   const gold = stdMat(0xfacc15, { metalness: 0.8, roughness: 0.25, emissive: 0x854d0e, emissiveIntensity: 0.3 });
   const band = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.19, 0.08, 12, 1, true), gold);
   crown.add(band);
@@ -913,8 +921,7 @@ function createGuardianArena(x, z, zone) {
     const spike = new THREE.Mesh(new THREE.ConeGeometry(0.04, 0.13, 6), gold);
     spike.position.set(Math.cos(a) * 0.17, 0.09, Math.sin(a) * 0.17); crown.add(spike);
   }
-  crown.position.set(0, 1.0, 0.3);
-  mesh.add(crown);
+  if (!crown.parent) { crown.position.set(0, 1.0, 0.3); mesh.add(crown); }
   const holder = new THREE.Group();
   holder.add(mesh);
   const tag = createSignBoardSprite(`👑 ${g.species} • Lv ${g.level}`, "#450a0a", "#f87171", "#fecaca");
@@ -928,7 +935,7 @@ function createGuardianArena(x, z, zone) {
   holder.userData = { type: "guardian", zone, label: g.species, ringMat };
   addCollider(x, z, 1.2);
   zoneGuardian = { group: holder, mesh, zone, slumber, ringMat };
-  animatedProps.push({ type: "guardian", mesh, ringMat });
+  animatedProps.push({ type: "guardian", mesh, ringMat, nextRoar: 0 });
   zoneMarkers.push({ kind: "guardian", x, z, icon: "👑" });
   refreshGuardianState();
 }
@@ -1964,7 +1971,30 @@ function createSculptedPetMesh(pet) {
   return group;
 }
 
+// Animated creature model (assets/creatures) with the sculpted mesh as a stand-in
+// while it loads — or for good, if no model fits the species.
+function createCreatureMesh(subject, opts = {}) {
+  const saved = petLimbs;
+  let limbs = null;
+  const fallback = s => {
+    const m = createSculptedPetMesh({ name: s.species || s.name, role: s.role, art: s.art });
+    limbs = petLimbs;
+    return m;
+  };
+  let mesh;
+  if (window.Creatures && Creatures.specFor(subject)) {
+    mesh = Creatures.create(subject, { fallback, onReady: opts.onReady, autoPrune: opts.autoPrune });
+  } else {
+    mesh = fallback(subject);
+  }
+  mesh.userData.fallbackLimbs = limbs;
+  petLimbs = saved;
+  return mesh;
+}
+
 function createPetBillboard(pet) {
+  // A swapped or evolved pet appears where the old one stood, not back at spawn.
+  const prevPos = petGroup && playerMesh ? petGroup.position.clone() : null;
   if (petGroup) {
     scene.remove(petGroup);
     petGroup = null;
@@ -1993,8 +2023,12 @@ function createPetBillboard(pet) {
       scene.add(petGroup);
     });
   } else {
-    petGroup = createSculptedPetMesh(pet);
+    petGroup = createCreatureMesh(pet);
+    petLimbs = petGroup.userData.fallbackLimbs;
+    // Evolved pets grow a little with each star.
+    petGroup.scale.setScalar(1 + 0.07 * Math.max(0, (pet.stars || 1) - 1));
     petGroup.position.set(0.6, 0, -1.3);
+    if (prevPos) petGroup.position.copy(prevPos);
     scene.add(petGroup);
   }
 
@@ -2202,7 +2236,8 @@ function updatePlayer(dt) {
     petGroup.position.x += (desiredPetX - prevX) * follow;
     petGroup.position.z += (desiredPetZ - prevZ) * follow;
     const step = Math.hypot(petGroup.position.x - prevX, petGroup.position.z - prevZ);
-    petGroup.position.y = heightAt(petGroup.position.x, petGroup.position.z) + (step > 0.004 ? Math.abs(Math.sin(worldClock * 9)) * 0.08 : 0);
+    const modelPet = Boolean(petGroup.creatureHandle);
+    petGroup.position.y = heightAt(petGroup.position.x, petGroup.position.z) + (!modelPet && step > 0.004 ? Math.abs(Math.sin(worldClock * 9)) * 0.08 : 0);
     updatePetLimbAnimation(Math.min(1.3, step / (dt * 4)));
     if (step > 0.004) petGroup.rotation.y = Math.atan2(petGroup.position.x - prevX, petGroup.position.z - prevZ);
   }
@@ -2261,7 +2296,13 @@ function updateAnimatedProps() {
         let diff = want - item.mesh.rotation.y;
         while (diff > Math.PI) diff -= Math.PI * 2;
         while (diff < -Math.PI) diff += Math.PI * 2;
-        if (Math.hypot(playerMesh.position.x - g.x, playerMesh.position.z - g.z) < 14) item.mesh.rotation.y += diff * 0.04;
+        const dist = Math.hypot(playerMesh.position.x - g.x, playerMesh.position.z - g.z);
+        if (dist < 14) item.mesh.rotation.y += diff * 0.04;
+        // Guardians roar at challengers who come close.
+        if (dist < 9 && item.mesh.creatureHandle && worldClock > item.nextRoar && item.mesh.parent.visible) {
+          Creatures.play(item.mesh, Math.random() < 0.6 ? "attack" : "happy");
+          item.nextRoar = worldClock + 5 + Math.random() * 4;
+        }
       }
     }
   });
@@ -2274,6 +2315,7 @@ function updateAnimatedProps() {
 }
 
 function updatePetLimbAnimation(speedRatio) {
+  if (petGroup && petGroup.creatureHandle) Creatures.setMoving(petGroup, speedRatio);
   if (!petLimbs) return;
   const clamped = Math.max(0, Math.min(1.4, speedRatio));
   const stride = clamped > 0.04 ? Math.sin(worldClock * 9) * 0.55 * clamped : 0;
@@ -2303,10 +2345,8 @@ function spawnWildGroup(cx, cz, themeName, count, radius = 4, levelRange = null)
 }
 
 function spawnWildCreature(template, cx, cz, radius, levelRange) {
-  const saved = petLimbs;
-  const mesh = createSculptedPetMesh({ name: template.species, role: template.role, art: template.art });
-  const limbs = petLimbs;
-  petLimbs = saved;
+  const mesh = createCreatureMesh(template);
+  const limbs = mesh.userData.fallbackLimbs;
   // higher-tier zones have chunkier creatures, so danger reads at a glance
   mesh.scale.multiplyScalar(0.9 + 0.08 * Math.max(0, ((currentZone && currentZone.tier) || 1) - 1));
   const a = Math.random() * Math.PI * 2, r = Math.random() * radius;
@@ -2344,7 +2384,9 @@ function updateWildCreatures(dt) {
         moving = true;
       }
     }
-    m.position.y = heightAt(m.position.x, m.position.z) + (moving ? Math.abs(Math.sin(worldClock * 8 + c.phase)) * 0.06 : 0);
+    const model = Boolean(m.creatureHandle);
+    if (model) Creatures.setMoving(m, moving ? 0.8 : 0);
+    m.position.y = heightAt(m.position.x, m.position.z) + (!model && moving ? Math.abs(Math.sin(worldClock * 8 + c.phase)) * 0.06 : 0);
     if (c.limbs) {
       const stride = moving ? Math.sin(worldClock * 8 + c.phase) * 0.5 : 0;
       c.limbs.fl.rotation.x = stride; c.limbs.br.rotation.x = stride;
@@ -2674,8 +2716,13 @@ function animate() {
   updatePlayer(dt);
   if (playerHero) playerHero.update(dt);
   npcHeroes.forEach(h => h.update(dt));
-  if (renderer && scene && camera) renderer.render(scene, camera);
+  if (window.Creatures) Creatures.update(dt);
+  // While the battle window is up the world sits behind it, so draw it less often
+  // (easier on tablets running two 3D views).
+  const battleUp = window.BattleStage && BattleStage.isOpen();
+  if (renderer && scene && camera && (!battleUp || (++worldFrame % 4 === 0))) renderer.render(scene, camera);
 }
+let worldFrame = 0;
 
 window.addEventListener("resize", () => {
   const container = document.getElementById("world-container");

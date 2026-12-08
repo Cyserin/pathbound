@@ -158,7 +158,8 @@ function renderPetSanctuary() {
   }
   list.innerHTML = acc.pets.map(p => {
     const isActive = p.uid === char.activePetUid;
-    const artHtml = (p.art.includes("/") || p.art.endsWith(".png"))
+    const portrait = window.Creatures && !(p.art.includes("/") || p.art.endsWith(".png")) ? Creatures.portraitHtml(p.species, p.art, p.name) : null;
+    const artHtml = portrait ? `<div class="sanctuary-portrait">${portrait}</div>` : (p.art.includes("/") || p.art.endsWith(".png"))
       ? `<img src="${p.art}" alt="${p.name}" style="width:48px;height:48px;object-fit:contain;" />`
       : `<span style="font-size:2rem;">${p.art}</span>`;
 

@@ -231,7 +231,7 @@ window.Onboarding = (() => {
       body.innerHTML = `<p class="path-sub">What will ${escapeHtml(pet ? pet.name : "your Hatchling")} grow into?</p>
         <div class="path-grid three">${t.starterPets.map((s, i) => `
           <button class="path-card form-card" data-form="${i}">
-            <span class="path-icon">${s.art}</span>
+            <span class="path-icon form-portrait">${(window.Creatures && Creatures.portraitHtml(s.species, s.art, s.species)) || s.art}</span>
             <h3>${s.species}</h3>
             <p>${roleBlurb(s.role)}</p>
           </button>`).join("")}</div>

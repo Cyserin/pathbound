@@ -13,8 +13,8 @@ function clearAiTimer() {
   if (aiTurnTimer) { clearTimeout(aiTurnTimer); aiTurnTimer = null; }
 }
 
-function safeArtHtml(art, label) {
-  if (typeof window.renderArtHtml === "function") return window.renderArtHtml(art, label);
+function safeArtHtml(art, label, species) {
+  if (typeof window.renderArtHtml === "function") return window.renderArtHtml(art, label, species);
   return `<span>${escapeHtml(art || "🐾")}</span>`;
 }
 
@@ -100,6 +100,7 @@ window.startWildBattle = function (zoneLabel, forcedTemplate, forcedLevel, opts 
   document.getElementById("modal-battle").classList.toggle("boss-battle", boss);
   document.getElementById("modal-battle").classList.remove("hidden");
   renderBattleModal();
+  if (window.BattleStage) BattleStage.open(pet, template, { boss });
   scheduleAutonomousTurn();
 };
 
@@ -160,7 +161,7 @@ function renderBattleModal() {
   const speciesTag = b.isNewSpecies ? " • ✨ New Species" : "";
 
   modal.querySelector(".battle-player-box").innerHTML = `
-    <div id="battle-player-sprite" class="battle-sprite">${safeArtHtml(pet.art, pet.name)}</div>
+    <div id="battle-player-sprite" class="battle-sprite">${safeArtHtml(pet.art, pet.name, pet.species)}</div>
     <div>
       <h3>${escapeHtml(pet.name)}</h3>
       <p>Lvl ${pet.level} • ${pet.role} • ⚔️ ${b.player.atk}${shieldLabel}</p>
@@ -169,7 +170,7 @@ function renderBattleModal() {
     </div>`;
 
   modal.querySelector(".battle-enemy-box").innerHTML = `
-    <div id="battle-enemy-sprite" class="battle-sprite">${safeArtHtml(b.enemyArt, b.enemyName)}</div>
+    <div id="battle-enemy-sprite" class="battle-sprite">${safeArtHtml(b.enemyArt, b.enemyName, b.template.species)}</div>
     <div>
       <h3>${escapeHtml(b.enemyName)}</h3>
       <p>${b.boss ? `👑 Guardian Lvl ${b.enemyLevel}${b.enraged ? " • 😡 Enraged" : ""}` : `Wild Lvl ${b.enemyLevel}`} • ${b.enemyRole}${b.boss ? "" : speciesTag}</p>
@@ -195,6 +196,7 @@ function renderBattleModal() {
 
 function triggerCombatAnimation(targetEl, animClass, popupText, popupType) {
   if (!targetEl) return;
+  if (window.BattleStage) BattleStage.react(targetEl.id, animClass, popupText);
   targetEl.classList.remove("anim-lunge-player", "anim-lunge-enemy", "anim-hit", "anim-heal", "anim-shield");
   void targetEl.offsetWidth;
   targetEl.classList.add(animClass);
@@ -248,6 +250,7 @@ window.playerBattleAction = function (type, isAi = false) {
       return finishBattleAfterDelay("captured");
     }
     b.log = `The ${b.enemyName} broke free from the orb!`;
+    setTimeout(() => { if (window.BattleStage) BattleStage.breakFree(); }, 900);
     saveState();
     renderBattleModal();
     return enemyTurn(pet);
@@ -344,7 +347,9 @@ function enemyTurn(pet) {
 
 function finishBattleAfterDelay(outcome) {
   clearAiTimer();
+  if (window.BattleStage) BattleStage.end(outcome);
   setTimeout(() => {
+    if (window.BattleStage) BattleStage.close();
     document.getElementById("modal-battle").classList.add("hidden");
     activeBattle = null;
     if (window.onWildBattleEnded) window.onWildBattleEnded(outcome);
@@ -354,6 +359,7 @@ function finishBattleAfterDelay(outcome) {
 
 window.fleeBattle = function () {
   clearAiTimer();
+  if (window.BattleStage) BattleStage.close();
   activeBattle = null;
   document.getElementById("modal-battle").classList.add("hidden");
   if (window.onWildBattleEnded) window.onWildBattleEnded("fled");

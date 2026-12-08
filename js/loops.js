@@ -294,6 +294,11 @@
     showToast(`🌟 ${pet.name} evolved to ${pet.stars}★ ${next.title}!`, "Big stat boost unlocked!", "#f472b6");
     window.pushRealmChat("Milestone", `${getActiveChar().name}'s ${pet.name} evolved into a ${pet.stars}★ ${next.title}!`);
     syncUiAndSave();
+    // The pet grows a size with each star — rebuild it and let it celebrate.
+    if (typeof createPetBillboard === "function") {
+      createPetBillboard(pet);
+      if (typeof petGroup !== "undefined" && petGroup && window.Creatures) Creatures.play(petGroup, "happy");
+    }
   }
 
   // ---------- PUBLIC API ----------
