@@ -5,6 +5,7 @@ if (THREE.ColorManagement) THREE.ColorManagement.legacyMode = false;
 
 let scene, camera, renderer;
 let playerMesh, petGroup, petRingMesh;
+let heroAuraMesh = null;     // Phase 8: Sigil Shop hero halo (follows the player)
 let playerHero = null;
 let petLimbs = null;
 let terrainGroup, propsGroup, interactiveObjects = [], animatedProps = [], obstacleColliders = [];
@@ -30,6 +31,7 @@ let terrainBump = 1;         // interior hill strength
 let zoneMarkers = [];        // minimap markers { kind, x, z, icon, ... }
 let zonePortals = [];        // portal groups (for lock refresh)
 let zoneGuardian = null;     // { group, mesh, zone }
+let zoneSpireGate = null;    // Phase 7: Mythic Spire gate group (tier-5 zones)
 let hemiLightRef = null, sunLightRef = null;
 let particleSystem = null;   // { points, mode, speeds }
 let minimapFrame = 0;
@@ -420,6 +422,7 @@ function buildThemeWorld() {
   zoneMarkers = [];
   zonePortals = [];
   zoneGuardian = null;
+  zoneSpireGate = null;
   activeWildCreature = null;
   flatPads = [];
   trailSegments = [];
@@ -470,6 +473,7 @@ function buildThemeWorld() {
     if (petGroup) { scene.remove(petGroup); petGroup = null; } // new zone: start fresh beside the player
     createPetBillboard(getActivePet());
   }
+  refreshHeroAura();
 
   let spawn = null;
   if (zone.tutorial) {
@@ -618,6 +622,8 @@ function buildHubZone(themeName, zone) {
     spawnWildGroup(-7.5, -2.5, "citadel", 3, 3.5);
     spawnWildGroup(7.5, -7.5, "citadel", 3, 3.5);
   }
+  // Phase 9: every hub town has a guide (Journey quests) and a Bounty Board.
+  if (window.Journey) Journey.buildHub(themeName);
 
 }
 
@@ -890,6 +896,72 @@ function setChestOpenVisual(group, open) {
 }
 
 // ---------- GUARDIAN BOSS ----------
+// ---------- MYTHIC SPIRE GATE (Phase 7) ----------
+// A tall glowing tower with a swirl doorway. Sealed (grey, dim) until the zone's
+// Guardian is beaten; then it glows and opens the Spire menu.
+function createSpireGate(x, z, zone) {
+  const group = new THREE.Group();
+  const accent = zone.path === "starlight" ? 0xc084fc : zone.path === "citadel" ? 0xfacc15 : 0xfde047;
+  const stone = stdMat(zone.path === "starlight" ? 0x312e81 : 0x57534e, { roughness: 0.8 });
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(2.6, 2.9, 0.4, 8), stone);
+  base.position.y = 0.2; base.receiveShadow = true; group.add(base);
+  // Tapering tower in stacked tiers.
+  [[1.5, 1.8, 2.4, 1.6], [1.15, 1.45, 2.0, 3.8], [0.8, 1.1, 1.8, 5.7], [0.45, 0.75, 1.4, 7.3]].forEach(([rt, rb, h, y]) => {
+    const tier = new THREE.Mesh(new THREE.CylinderGeometry(rt, rb, h, 8), stone);
+    tier.position.y = y; tier.castShadow = true; group.add(tier);
+  });
+  const glowMat = new THREE.MeshStandardMaterial({ color: accent, emissive: accent, emissiveIntensity: 0.9, roughness: 0.3 });
+  const rings = [];
+  [2.85, 4.85, 6.65].forEach((y, i) => {
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(1.55 - i * 0.35, 0.07, 6, 28), glowMat);
+    ring.rotation.x = Math.PI / 2; ring.position.y = y; group.add(ring); rings.push(ring);
+  });
+  const gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.55, 0), glowMat);
+  gem.position.y = 8.7; group.add(gem);
+  // Doorway swirl facing the zone center.
+  const swirlMat = new THREE.MeshBasicMaterial({ color: accent, transparent: true, opacity: 0.8, side: THREE.DoubleSide });
+  const swirl = new THREE.Mesh(new THREE.CircleGeometry(0.75, 28), swirlMat);
+  swirl.scale.set(1, 1.5, 1); swirl.position.set(0, 1.45, 2.02); group.add(swirl);
+  // Stone door frame around the swirl.
+  [-0.95, 0.95].forEach(px => {
+    const post = new THREE.Mesh(new THREE.BoxGeometry(0.28, 2.6, 0.4), stone);
+    post.position.set(px, 1.3, 1.95); post.castShadow = true; group.add(post);
+  });
+  const lintel = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.32, 0.45), stone);
+  lintel.position.set(0, 2.7, 1.95); group.add(lintel);
+  const sign = createSignBoardSprite("🗼 Mythic Spire", "#2e1065", "#c084fc", "#f5f3ff");
+  sign.position.set(0, 10.0, 0); sign.scale.set(3.6, 1.0, 1);
+  group.add(sign);
+  group.position.set(x, 0, z);
+  group.rotation.y = Math.atan2(-x, -z);
+  group.userData = { type: "spire", zone, label: "Mythic Spire", glowMat, swirlMat, sign };
+  propsGroup.add(group);
+  interactiveObjects.push(group);
+  addCollider(x, z, 1.9);
+  animatedProps.push({ type: "spire", gem, baseY: 8.7, rings, swirl });
+  zoneMarkers.push({ kind: "spire", x, z, icon: "🗼" });
+  zoneSpireGate = group;
+  refreshSpireGateState();
+  return group;
+}
+function refreshSpireGateState() {
+  if (!zoneSpireGate || !window.Spire) return;
+  const d = zoneSpireGate.userData;
+  const open = Spire.unlocked(getActiveAccount(), getActiveChar(), d.zone);
+  const accent = d.zone.path === "starlight" ? 0xc084fc : d.zone.path === "citadel" ? 0xfacc15 : 0xfde047;
+  d.glowMat.color.setHex(open ? accent : 0x64748b);
+  d.glowMat.emissive.setHex(open ? accent : 0x1e293b);
+  d.swirlMat.color.setHex(open ? accent : 0x475569);
+  d.swirlMat.opacity = open ? 0.8 : 0.4;
+  const fresh = createSignBoardSprite(open ? `🗼 Mythic Spire • Floor ${Spire.nextFloor(getActiveChar())}` : "🔒 Mythic Spire", open ? "#2e1065" : "#3f1d1d", open ? "#c084fc" : "#f87171", "#f5f3ff");
+  d.sign.material.map.dispose();
+  d.sign.material.map = fresh.material.map;
+  d.sign.material.needsUpdate = true;
+  const m = zoneMarkers.find(mk => mk.kind === "spire");
+  if (m) m.dim = !open;
+}
+window.refreshSpireGate = refreshSpireGateState;
+
 function createGuardianArena(x, z, zone) {
   const g = zone.guardian;
   const arenaGroup = new THREE.Group();
@@ -924,7 +996,8 @@ function createGuardianArena(x, z, zone) {
   if (!crown.parent) { crown.position.set(0, 1.0, 0.3); mesh.add(crown); }
   const holder = new THREE.Group();
   holder.add(mesh);
-  const tag = createSignBoardSprite(`👑 ${g.species} • Lv ${g.level}`, "#450a0a", "#f87171", "#fecaca");
+  const beatenBefore = window.Zones && Zones.guardianBeaten(getActiveChar(), zone.id);
+  const tag = createSignBoardSprite(`👑 ${g.species} • Lv ${g.level}${beatenBefore ? "+" : ""}`, "#450a0a", "#f87171", "#fecaca");
   tag.position.set(0, 3.9, 0); tag.scale.set(3.4, 0.96, 1);
   holder.add(tag);
   holder.position.set(x, 0, z);
@@ -1001,6 +1074,16 @@ function placeZoneFeatures(zone, isHub) {
     createGuardianArena(arena.x, arena.z, zone);
     reserve(arena.x, arena.z, 6);
     addFlatPad(arena.x, arena.z, 5);
+  }
+
+  // Phase 7: Mythic Spire gate, off to the side of the Guardian.
+  if (zone.spire) {
+    const side = arena && arena.x > 0 ? -1 : 1;
+    const p = ang(side * 78, R * 0.55);
+    createTrail([[0, 0], [p.x * 0.5, p.z * 0.5 + 1.5], [p.x * 0.82, p.z * 0.82]], 1.8, trailColorFor(zone));
+    createSpireGate(p.x, p.z, zone);
+    reserve(p.x, p.z, 5);
+    addFlatPad(p.x, p.z, 4);
   }
 
   // Chests: one along the way, one hidden near the edge.
@@ -2032,18 +2115,98 @@ function createPetBillboard(pet) {
     scene.add(petGroup);
   }
 
-  const ringGeo = new THREE.RingGeometry(0.34, 0.48, 28);
-  const ringMat = new THREE.MeshBasicMaterial({
-    color: 0xfacc15,
-    side: THREE.DoubleSide,
-    transparent: true,
-    opacity: 0.42
-  });
-  petRingMesh = new THREE.Mesh(ringGeo, ringMat);
-  petRingMesh.rotation.x = -Math.PI / 2;
+  petRingMesh = buildPetAura(pet);
   petRingMesh.position.set(0.6, 0.02, -1.3);
+  if (petGroup) petRingMesh.position.set(petGroup.position.x, 0.02, petGroup.position.z);
   scene.add(petRingMesh);
 }
+
+// ---------- AURAS (Phase 8) ----------
+// Pet ring: plain gold, or the Sigil Shop aura the hero wears. Ascended pets also
+// get one orbiting gem per rank and a thin outer halo in their rank color.
+function flatRing(inner, outer, color, opacity, y = 0) {
+  const m = new THREE.Mesh(new THREE.RingGeometry(inner, outer, 32),
+    new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide, transparent: true, opacity, depthWrite: false }));
+  m.rotation.x = -Math.PI / 2;
+  m.position.y = y;
+  return m;
+}
+function buildPetAura(pet) {
+  const group = new THREE.Group();
+  const aura = window.SpireShop ? SpireShop.auraFor(getActiveChar(), "petAura") : null;
+  const rank = window.Ascension ? Ascension.rankOf(pet) : 0;
+  group.add(flatRing(0.34, 0.48, aura ? aura.color : 0xfacc15, aura ? 0.75 : 0.42));
+  const pulse = [];
+  if (aura) {
+    const glow = flatRing(0.5, 0.78, aura.glow, 0.28, 0.01);
+    group.add(glow); pulse.push(glow);
+  }
+  const gems = [];
+  if (rank) {
+    const r = Ascension.info(pet);
+    group.add(flatRing(0.86, 0.92, r.color, 0.6, 0.015));
+    const gemMat = new THREE.MeshBasicMaterial({ color: r.color });
+    for (let i = 0; i < rank; i++) {
+      const a = (i / rank) * Math.PI * 2;
+      const gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.07, 0), gemMat);
+      gem.position.set(Math.cos(a) * 0.89, 0.25, Math.sin(a) * 0.89);
+      gem.userData.phase = a;
+      group.add(gem); gems.push(gem);
+    }
+  }
+  group.userData = { pulse, gems, spin: aura || rank ? 0.9 : 0 };
+  return group;
+}
+
+// Hero halo from the Sigil Shop: a glowing double ring + a few drifting sparkles.
+function buildHeroAura(char) {
+  const aura = window.SpireShop ? SpireShop.auraFor(char, "heroAura") : null;
+  if (!aura) return null;
+  const group = new THREE.Group();
+  group.add(flatRing(0.62, 0.74, aura.color, 0.7, 0.02));
+  const glow = flatRing(0.76, 1.08, aura.glow, 0.22, 0.01);
+  group.add(glow);
+  const sparkMat = new THREE.MeshBasicMaterial({ color: aura.glow, transparent: true, opacity: 0.85 });
+  const sparks = [];
+  for (let i = 0; i < 5; i++) {
+    const sp = new THREE.Mesh(new THREE.OctahedronGeometry(0.05, 0), sparkMat);
+    const a = (i / 5) * Math.PI * 2;
+    sp.position.set(Math.cos(a) * 0.7, 0.2 + (i % 3) * 0.35, Math.sin(a) * 0.7);
+    sp.userData.phase = a;
+    group.add(sp); sparks.push(sp);
+  }
+  group.userData = { pulse: [glow], gems: sparks, spin: 0.7, rise: true, aura: aura.id };
+  return group;
+}
+function refreshHeroAura() {
+  if (heroAuraMesh) { scene.remove(heroAuraMesh); heroAuraMesh = null; }
+  if (!scene || !playerMesh) return;
+  heroAuraMesh = buildHeroAura(getActiveChar());
+  if (heroAuraMesh) {
+    heroAuraMesh.position.copy(playerMesh.position);
+    scene.add(heroAuraMesh);
+  }
+}
+function animateAura(group, dt, x, z) {
+  if (!group) return;
+  group.position.x = x;
+  group.position.z = z;
+  group.position.y = heightAt(x, z) + 0.03;
+  const d = group.userData || {};
+  if (d.spin) group.rotation.y += dt * d.spin;
+  (d.pulse || []).forEach(m => { m.material.opacity = 0.18 + 0.14 * (1 + Math.sin(worldClock * 2.4)) / 2; });
+  (d.gems || []).forEach(g => {
+    if (d.rise) { g.position.y += dt * 0.35; if (g.position.y > 1.6) g.position.y = 0.15; }
+    else g.position.y = 0.25 + Math.sin(worldClock * 2 + g.userData.phase) * 0.08;
+    g.rotation.y += dt * 2;
+  });
+}
+// Called after buying / wearing an aura or Ascending.
+window.refreshCosmetics = function () {
+  if (!scene) return;
+  if (typeof createPetBillboard === "function") createPetBillboard(getActivePet());
+  refreshHeroAura();
+};
 
 function setupEventListeners() {
   window.addEventListener("keydown", e => {
@@ -2241,11 +2404,8 @@ function updatePlayer(dt) {
     updatePetLimbAnimation(Math.min(1.3, step / (dt * 4)));
     if (step > 0.004) petGroup.rotation.y = Math.atan2(petGroup.position.x - prevX, petGroup.position.z - prevZ);
   }
-  if (petRingMesh && petGroup) {
-    petRingMesh.position.x = petGroup.position.x;
-    petRingMesh.position.z = petGroup.position.z;
-    petRingMesh.position.y = heightAt(petGroup.position.x, petGroup.position.z) + 0.03;
-  }
+  if (petRingMesh && petGroup) animateAura(petRingMesh, dt, petGroup.position.x, petGroup.position.z);
+  if (heroAuraMesh) animateAura(heroAuraMesh, dt, playerMesh.position.x, playerMesh.position.z);
 
   // Camera
   cameraDist += (targetCameraDist - cameraDist) * Math.min(1, dt * 8);
@@ -2280,6 +2440,11 @@ function updateAnimatedProps() {
       item.blades.forEach((b, idx) => { b.rotation.z = wind + Math.sin(idx) * 0.12; });
     } else if (item.type === "egg" && item.mesh) {
       item.mesh.rotation.z = Math.sin(worldClock * 3) * 0.08;
+    } else if (item.type === "spire") {
+      item.gem.position.y = item.baseY + Math.sin(worldClock * 1.5) * 0.25;
+      item.gem.rotation.y += 0.025;
+      item.rings.forEach((r, i) => { r.rotation.z += (i % 2 ? -0.02 : 0.02); });
+      item.swirl.rotation.z += 0.04;
     } else if (item.type === "portal") {
       item.mesh.rotation.z += 0.03;
       item.ring.rotation.z -= 0.015;
@@ -2334,6 +2499,8 @@ function spawnWildGroup(cx, cz, themeName, count, radius = 4, levelRange = null)
   if (!levelRange && inZone) levelRange = currentZone.levels;
   for (let i = 0; i < count; i++) {
     let template = { ...pool[Math.floor(Math.random() * pool.length)], originTheme: themeName };
+    // Phase 9: species missing from your Creature Journal turn up a bit more often.
+    if (inZone && window.Journey) template = Journey.biasTemplate(pool, template);
     // Crossover Rift: some creatures wander in from the other kid Path's matching zone.
     if (inZone && appState.crossoverActive && Math.random() < 0.3 && window.Zones) {
       const other = themeName === "fablewood" ? "starlight" : (themeName === "starlight" ? "fablewood" : null);
@@ -2349,14 +2516,20 @@ function spawnWildCreature(template, cx, cz, radius, levelRange) {
   const limbs = mesh.userData.fallbackLimbs;
   // higher-tier zones have chunkier creatures, so danger reads at a glance
   mesh.scale.multiplyScalar(0.9 + 0.08 * Math.max(0, ((currentZone && currentZone.tier) || 1) - 1));
+  // Phase 6: Elite wilds — only out in the wild zones (never hubs or the tutorial).
+  const B = window.Balance;
+  const elite = Boolean(B && levelRange && currentZone && !currentZone.hub && !currentZone.tutorial &&
+    (currentZone.tier || 1) >= 2 && Math.random() < B.ELITE.chance);
+  if (elite) decorateEliteMesh(mesh);
   const a = Math.random() * Math.PI * 2, r = Math.random() * radius;
   mesh.position.set(cx + Math.cos(a) * r, 0, cz + Math.sin(a) * r);
   propsGroup.add(mesh);
+  const endless = Boolean(currentZone && currentZone.endless);
   const creature = {
-    mesh, limbs, template, home: { x: cx, z: cz }, radius, levelRange,
+    mesh, limbs, template, home: { x: cx, z: cz }, radius, levelRange, elite, endless,
     target: null, waitUntil: Date.now() + Math.random() * 3000, alive: true, phase: Math.random() * 10
   };
-  mesh.userData = { type: "wild", creature, label: template.species };
+  mesh.userData = { type: "wild", creature, label: `${elite ? "⭐ Elite " : ""}${template.species}` };
   interactiveObjects.push(mesh);
   wildCreatures.push(creature);
   return creature;
@@ -2395,13 +2568,49 @@ function updateWildCreatures(dt) {
   });
 }
 
+// Elite look: bigger, a gold ground ring and a ⭐ tag.
+function decorateEliteMesh(mesh) {
+  mesh.scale.multiplyScalar(1.3);
+  const ring = new THREE.Mesh(new THREE.RingGeometry(0.55, 0.72, 28),
+    new THREE.MeshBasicMaterial({ color: 0xfacc15, transparent: true, opacity: 0.75, side: THREE.DoubleSide }));
+  ring.rotation.x = -Math.PI / 2; ring.position.y = 0.04;
+  ring.userData.eliteRing = true;
+  mesh.add(ring);
+  const tag = createSignBoardSprite("⭐ Elite", "#422006", "#facc15", "#fef08a");
+  tag.position.set(0, 1.55, 0); tag.scale.set(1.15, 0.33, 1);
+  mesh.add(tag);
+}
+
+// Phase 6: the wild's level is fixed per pet — zone-bounded (pet level ±1, clamped
+// to the zone range). Rolled once and re-rolled only if you switch pets, so the
+// prompt, the label and the battle all agree.
 function wildLevelFor(creature) {
   const pet = getActivePet();
-  if (creature.levelRange) {
-    const [lo, hi] = creature.levelRange;
-    return lo + Math.floor(Math.random() * (hi - lo + 1));
-  }
-  return Math.max(1, (pet ? pet.level : 1) + Math.floor(Math.random() * 3) - 1);
+  const petLevel = pet ? pet.level : 1;
+  const key = pet ? `${pet.uid}:${petLevel}` : "none";
+  if (creature.levelKey === key && creature.level) return creature.level;
+  const B = window.Balance;
+  let lvl;
+  if (creature.elite && B) lvl = B.eliteLevel(creature.levelRange, petLevel, creature.endless);
+  else if (B) lvl = B.wildLevel(creature.levelRange, petLevel, creature.endless);
+  else if (creature.levelRange) { const [lo, hi] = creature.levelRange; lvl = lo + Math.floor(Math.random() * (hi - lo + 1)); }
+  else lvl = Math.max(1, petLevel + Math.floor(Math.random() * 3) - 1);
+  creature.level = lvl;
+  creature.levelKey = key;
+  return lvl;
+}
+
+function guardianLevelFor(zone) {
+  const g = zone.guardian, pet = getActivePet(), char = getActiveChar();
+  const beaten = Boolean(char && window.Zones && Zones.guardianBeaten(char, zone.id));
+  return window.Balance ? Balance.guardianLevel(g, beaten, pet ? pet.level : 1) : g.level;
+}
+
+function conLabel(level, kind) {
+  const pet = getActivePet();
+  if (!window.Balance || !pet) return "";
+  const c = Balance.con(level, pet.level, kind);
+  return ` • ${c.icon} ${c.label}`;
 }
 
 let activeWildCreature = null;
@@ -2434,6 +2643,12 @@ function openChestObject(obj) {
 
 window.onWildBattleEnded = function (outcome) {
   battleCooldownUntil = Date.now() + 2500;
+  if (window.Spire && Spire.isPending()) {
+    Spire.onBattleEnded(outcome);
+    refreshSpireGateState();
+    if (playerHero && outcome !== "fled") playerHero.play(outcome === "lost" ? "hit" : "cheer");
+    return;
+  }
   const c = activeWildCreature;
   activeWildCreature = null;
   const guardianZone = activeGuardianZone;
@@ -2443,6 +2658,7 @@ window.onWildBattleEnded = function (outcome) {
     if (acc && char) Zones.onGuardianDefeated(acc, char, guardianZone);
     refreshGuardianState();
     refreshPortalStates();
+    refreshSpireGateState();
   }
   if (c && (outcome === "won" || outcome === "captured")) {
     c.alive = false;
@@ -2454,12 +2670,16 @@ window.onWildBattleEnded = function (outcome) {
       const a = Math.random() * Math.PI * 2;
       c.mesh.position.set(c.home.x + Math.cos(a) * c.radius, 0, c.home.z + Math.sin(a) * c.radius);
       c.alive = true;
+      c.level = 0; c.levelKey = null;
       c.mesh.visible = true;
       interactiveObjects.push(c.mesh);
     }, 25000);
   }
   if (playerHero && outcome !== "fled") playerHero.play(outcome === "lost" ? "hit" : "cheer");
   if (window.Onboarding) Onboarding.onBattle(outcome);
+  // Phase 9: Journey steps, Bounties and the Creature Journal.
+  if (window.Journey) Journey.onBattle(outcome, window.lastBattleInfo);
+  window.lastBattleInfo = null;
 };
 
 window.setBattleCooldown = function (ms = 4000) {
@@ -2507,6 +2727,7 @@ function gatherResourceNode(obj) {
     if (getActivePet()) window.grantActivePetXp(10, "Gathering");
     saveState();
     if (window.Onboarding) Onboarding.onGather(data);
+    if (window.Journey) Journey.event("gather", { zoneId: currentZone ? currentZone.id : null });
   }, 650);
 }
 
@@ -2520,7 +2741,7 @@ function checkInteractions() {
   let best = null, bestDist = Infinity;
   for (const obj of interactiveObjects) {
     const data = obj.userData || {};
-    const range = data.type === "npc" ? 2.8 : data.type === "wild" ? 2.4 : data.type === "portal" ? 3.2 : data.type === "guardian" ? 4.2 : 2.6;
+    const range = data.type === "npc" ? 2.8 : data.type === "wild" ? 2.4 : data.type === "portal" ? 3.2 : data.type === "guardian" ? 4.2 : data.type === "spire" ? 3.6 : 2.6;
     const dist = Math.hypot(playerMesh.position.x - obj.position.x, playerMesh.position.z - obj.position.z);
     if (dist < range && dist < bestDist) {
       if (data.type === "resource" && data.nextAvailableAt && now < data.nextAvailableAt) continue;
@@ -2536,20 +2757,39 @@ function checkInteractions() {
     else if (data.type === "wild") {
       if (!getActivePet()) prompt = "You need a pet to battle — find your egg first!";
       else if (now < battleCooldownUntil) prompt = `${data.label} (catching your breath...)`;
-      else prompt = `${key} Battle wild ${data.label}`;
+      else {
+        const lvl = wildLevelFor(data.creature);
+        prompt = `${key} Battle ${data.creature.elite ? "" : "wild "}${data.label} (Lvl ${lvl}${conLabel(lvl, data.creature.elite ? "elite" : "wild")})`;
+        // Phase 9: species missing from the Creature Journal.
+        if (window.Journey && !Journey.isCaught(getActiveAccount(), data.creature.template.species)) prompt += " • ✨ New";
+      }
     } else if (data.type === "portal") {
       const t = Zones.ZONES[data.to];
-      prompt = data.locked ? `🔒 ${t.name} — ${data.lockReason}` : `${key} Travel to ${t.icon} ${t.name} (Lvl ${t.levels[0]}–${t.levels[1]})`;
+      prompt = data.locked ? `🔒 ${t.name} — ${data.lockReason}` : `${key} Travel to ${t.icon} ${t.name} (${Zones.rangeText(t)})`;
     } else if (data.type === "waystone") {
       prompt = `${key} Waystone — open World Map`;
+    } else if (data.type === "spire") {
+      const acc = getActiveAccount(), char = getActiveChar();
+      if (!window.Spire || !Spire.unlocked(acc, char, data.zone)) prompt = `🔒 Mythic Spire — defeat ${data.zone.guardian.species} to open it`;
+      else {
+        const k = Spire.keysLeft(char);
+        prompt = `${key} Mythic Spire — Floor ${Spire.nextFloor(char)} • 🗝️ ${k} key${k === 1 ? "" : "s"}`;
+      }
     } else if (data.type === "chest") {
       prompt = data.ready ? `${key} Open ${data.label}` : `${data.label} (opened — refills tomorrow)`;
+    } else if (data.type === "bounty" && window.Journey) {
+      prompt = Journey.boardPrompt();
+    } else if (data.type === "npc" && data.id === "guide" && window.Journey) {
+      prompt = Journey.npcPrompt(data);
     } else if (data.type === "guardian") {
       const g = data.zone.guardian;
       const pet = getActivePet();
       if (!pet) prompt = "You need a pet to battle!";
       else if (now < battleCooldownUntil) prompt = `${g.species} (catching your breath...)`;
-      else prompt = `${key} Challenge Guardian ${g.species} (Lvl ${g.level})${pet.level < g.level - 3 ? " ⚠️ Very tough!" : ""}`;
+      else {
+        const lvl = guardianLevelFor(data.zone);
+        prompt = `${key} Challenge Guardian ${g.species} (Lvl ${lvl}${conLabel(lvl, "boss")})${lvl > g.level ? " • grows with your pet" : ""}`;
+      }
     } else if (window.Onboarding) prompt = Onboarding.promptFor(best) || "";
     else prompt = `${key} ${data.label || "Interact"}`;
   }
@@ -2566,7 +2806,7 @@ function checkInteractions() {
         clearMovementInputs();
         activeWildCreature = data.creature;
         facePlayerToward(best.position);
-        window.startWildBattle(zoneLabelForBattle(), data.creature.template, wildLevelFor(data.creature));
+        window.startWildBattle(zoneLabelForBattle(), data.creature.template, wildLevelFor(data.creature), { elite: data.creature.elite });
       }
     } else if (data.type === "portal") {
       if (!data.locked) { clearMovementInputs(); Zones.travel(data.to, { viaPortal: true }); }
@@ -2579,6 +2819,20 @@ function checkInteractions() {
       if (window.onModalOpened) window.onModalOpened("modal-map");
     } else if (data.type === "chest") {
       openChestObject(best);
+    } else if (data.type === "bounty" && window.Journey) {
+      clearMovementInputs();
+      Journey.open("bounties");
+    } else if (data.type === "npc" && data.id === "guide" && window.Journey) {
+      clearMovementInputs();
+      facePlayerToward(best.position);
+      Journey.talk();
+    } else if (data.type === "spire") {
+      clearMovementInputs();
+      if (window.Spire) {
+        const acc = getActiveAccount(), char = getActiveChar();
+        if (Spire.unlocked(acc, char, data.zone)) { facePlayerToward(best.position); Spire.open(); }
+        else showPathboundToast("🔒 Spire Gate sealed", `Defeat 👑 ${data.zone.guardian.species} to open the Mythic Spire.`, "#f87171");
+      }
     } else if (data.type === "guardian") {
       if (getActivePet() && now >= battleCooldownUntil && typeof window.startWildBattle === "function") {
         clearMovementInputs();
@@ -2586,7 +2840,9 @@ function checkInteractions() {
         activeGuardianZone = data.zone.id;
         facePlayerToward(best.position);
         const g = data.zone.guardian;
-        window.startWildBattle(`👑 ${data.zone.name} Guardian`, { species: g.species, role: g.role, art: g.art, originTheme: data.zone.path }, g.level, { boss: true, zoneId: data.zone.id });
+        const lvl = guardianLevelFor(data.zone);
+        const rematch = Boolean(Zones.guardianBeaten(getActiveChar(), data.zone.id));
+        window.startWildBattle(`👑 ${data.zone.name} Guardian`, { species: g.species, role: g.role, art: g.art, originTheme: data.zone.path }, lvl, { boss: true, zoneId: data.zone.id, rematch, baseLevel: g.level });
       }
     } else if (window.Onboarding) Onboarding.interact(best);
   } else if (pressed) {
@@ -2611,6 +2867,35 @@ function createNpc(x, z, appearance, label, id, faceYaw = 0) {
   const tag = createSignBoardSprite(label, "#1e293b", "#facc15", "#fde047");
   if (tag) { tag.position.set(0, 2.45, 0); tag.scale.multiplyScalar(0.7); hero.group.add(tag); }
   return hero;
+}
+
+// Phase 9: wooden Bounty Board with pinned notes (opens Journal → Bounties).
+function createBountyBoard(x, z, faceYaw = 0) {
+  const group = new THREE.Group();
+  const wood = stdMat(0x7c4a24, { roughness: 0.95 });
+  [-0.85, 0.85].forEach(px => {
+    const post = new THREE.Mesh(new THREE.BoxGeometry(0.16, 2.2, 0.16), wood);
+    post.position.set(px, 1.1, 0); post.castShadow = true; group.add(post);
+  });
+  const board = new THREE.Mesh(new THREE.BoxGeometry(1.9, 1.15, 0.1), stdMat(0xa0703c, { roughness: 0.9 }));
+  board.position.set(0, 1.45, 0.02); board.castShadow = true; group.add(board);
+  const roof = new THREE.Mesh(new THREE.BoxGeometry(2.25, 0.1, 0.5), stdMat(0x5b3417, { roughness: 0.95 }));
+  roof.position.set(0, 2.2, 0.06); roof.rotation.x = -0.18; group.add(roof);
+  [[-0.55, 1.6, 0xfef3c7, 0.08], [0.05, 1.55, 0xfde68a, -0.1], [0.58, 1.62, 0xe0f2fe, 0.12], [-0.3, 1.2, 0xfce7f3, -0.05], [0.4, 1.18, 0xfef9c3, 0.06]].forEach(([nx, ny, hex, rot]) => {
+    const note = new THREE.Mesh(new THREE.PlaneGeometry(0.42, 0.34), new THREE.MeshStandardMaterial({ color: hex, roughness: 1, side: THREE.DoubleSide }));
+    note.position.set(nx, ny, 0.08); note.rotation.z = rot; group.add(note);
+    const pin = new THREE.Mesh(new THREE.SphereGeometry(0.03, 6, 6), stdMat(0xef4444));
+    pin.position.set(nx, ny + 0.13, 0.1); group.add(pin);
+  });
+  const tag = createSignBoardSprite("BOUNTY BOARD", "#422006", "#facc15", "#fde047");
+  if (tag) { tag.position.set(0, 2.75, 0); tag.scale.multiplyScalar(0.7); group.add(tag); }
+  group.position.set(x, 0, z);
+  group.rotation.y = faceYaw;
+  group.userData = { type: "bounty", label: "Bounty Board" };
+  propsGroup.add(group);
+  interactiveObjects.push(group);
+  addCollider(x, z, 1.0);
+  return group;
 }
 
 function createHatcheryNest(x, z) {
@@ -2704,7 +2989,8 @@ function updateMinimap() {
     if (d.type === "resource") markers.push({ kind: "node", x: o.position.x, z: o.position.z, orb: d.kind === "orb", ready: !(d.nextAvailableAt && Date.now() < d.nextAvailableAt) });
     else if (d.type === "nest") markers.push({ kind: "poi", x: o.position.x, z: o.position.z, icon: "🥚" });
     else if (d.type === "pathstone") markers.push({ kind: "poi", x: o.position.x, z: o.position.z, icon: "🔮" });
-    else if (d.type === "npc") markers.push({ kind: "poi", x: o.position.x, z: o.position.z, icon: "❗" });
+    else if (d.type === "npc") markers.push({ kind: "poi", x: o.position.x, z: o.position.z, icon: d.id === "guide" && window.Journey && !((Journey.current(getActiveAccount(), getActiveChar()) || {}).kind === "talk") ? "🧭" : "❗" });
+    else if (d.type === "bounty") markers.push({ kind: "poi", x: o.position.x, z: o.position.z, icon: "📋" });
   });
   wildCreatures.forEach(c => { if (c.alive) markers.push({ kind: "wild", x: c.mesh.position.x, z: c.mesh.position.z }); });
   Zones.drawMinimap({ zone: currentZone, x: playerMesh.position.x, z: playerMesh.position.z, yaw: playerYaw, markers });

@@ -196,7 +196,7 @@ function renderPetSanctuary() {
     return `
       <div class="item-card">
         ${artHtml}
-        <h3>${escapeHtml(p.name)}</h3>
+        <h3>${escapeHtml(p.name)}${window.Ascension && Ascension.rankOf(p) ? ` <span class="asc-mark">${Ascension.stars(p)}</span>` : ""}</h3>
         <p><small>Lvl ${p.level} • ${p.role} • ${"★".repeat(p.stars)}</small></p>
         <p><small>❤️ ${p.maxHp} HP • ⚔️ ${p.atk} ATK</small></p>
         ${window.PetMastery ? (() => {
@@ -205,6 +205,7 @@ function renderPetSanctuary() {
           return `<p><span class="trait-chip" title="${escapeHtml(t.desc)}">${t.icon} ${escapeHtml(t.name)}</span>${cu > 1 ? ` <span class="trait-chip catchup-chip" title="Behind your best pet — earns bonus XP">🚀 ${cu.toFixed(2).replace(/0$/, "")}× XP</span>` : ""}</p>
             <div class="attune-line"><small>🔗 ${p.attune}%</small>${attuneBarHtml(p)}</div>`;
         })() : ""}
+        ${window.Ascension ? Ascension.cardHtml(acc, p) : ""}
         <div style="margin-top:8px; display:flex; gap:6px; justify-content:center; flex-wrap:wrap;">
           <button class="btn-small" onclick="equipPet('${p.uid}')">${isActive ? "✓ Active" : "Equip"}</button>
           ${siblingId ? `<button class="btn-small" onclick="tradePetToSibling('${p.uid}', '${siblingId}')">⇄ Trade</button>` : ""}
@@ -658,6 +659,22 @@ document.getElementById("btn-mark-paid").addEventListener("click", () => {
   kids.forEach(a => Realm.sendEvent(a.id, { type: "payout", monthly: a.allowanceUsd, bonus: a.bonusAllowanceUsd }));
   showPathboundToast("New month started", "Balances reset the next time each kid plays. Payout history is kept.", "#4ade80");
 });
+
+document.getElementById("btn-gm-spire-keys").addEventListener("click", () => { if (window.Spire) Spire.gmRefillKeys(); });
+document.getElementById("btn-gm-spire-skip").addEventListener("click", () => {
+  if (!window.Spire) return;
+  Spire.gmSkipFloors(5);
+  if (window.refreshSpireGate) window.refreshSpireGate();
+});
+
+document.getElementById("btn-gm-sigils").addEventListener("click", () => { if (window.SpireShop) SpireShop.gmSigils(50); });
+document.getElementById("btn-gm-ascend-ready").addEventListener("click", () => { if (window.Ascension) Ascension.gmReady(); });
+document.getElementById("btn-gm-spire-week").addEventListener("click", () => { if (window.Spire) Spire.gmShiftWeek(); });
+// Phase 9: Journey / Bounty test tools (act on Dad's own hero).
+document.getElementById("btn-gm-journey-skip").addEventListener("click", () => { if (window.Journey) Journey.gmSkip(); });
+document.getElementById("btn-gm-journey-reset").addEventListener("click", () => { if (window.Journey) Journey.gmReset(); });
+document.getElementById("btn-gm-bounties").addEventListener("click", () => { if (window.Journey) Journey.gmFinishBounties(); });
+document.getElementById("btn-gm-bounties-new").addEventListener("click", () => { if (window.Journey) Journey.gmNewBounties(); });
 
 document.getElementById("btn-gm-rift").addEventListener("click", () => {
   appState.crossoverActive = !appState.crossoverActive;

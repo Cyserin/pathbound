@@ -108,6 +108,7 @@
     pet.level += 1;
     pet.maxHp += 12;
     pet.atk += 3;
+    if (pet.level > (pet.peakLevel || 0)) pet.peakLevel = pet.level;
     if (!window.PetMastery) return false;
     PetMastery.addAttune(pet, 5);
     if (pet.level > (acc.roleMastery[pet.role] || 0)) {
@@ -127,7 +128,8 @@
     const owner = charOf(acc);
     const bondBonus = pet.bond >= 80 ? 1.2 : 1.0;
     const packBonus = owner && owner.talents && owner.talents.bm_pack ? 1.25 : 1.0;
-    const catchUp = window.PetMastery ? PetMastery.catchUpMult(acc, pet) : 1;
+    // Catch-up (behind your best pet) and Rebirth Rush (Ascended, below its old best) don't stack.
+    const catchUp = Math.max(window.PetMastery ? PetMastery.catchUpMult(acc, pet) : 1, window.Ascension ? Ascension.rushMult(pet) : 1);
     const gained = Math.round(amount * bondBonus * packBonus * catchUp);
     pet.xp += gained;
     let leveled = 0, masteryUp = false;
@@ -254,6 +256,12 @@
     if (charOf(acc)) grantCharXp(acc, char, reward.xp * streakMult, reward.title);
     grantPetXp(acc, pet, reward.xp * streakMult, reward.title);
 
+    // Phase 7: each approved chore gives a bonus Mythic Spire key (max +3 a day).
+    if (window.Spire && Spire.addChoreKey(acc)) {
+      const c = charOf(acc), sz = c && Spire.zoneFor(c);
+      if (sz && Spire.unlocked(acc, c, sz)) notify(acc, "🗝️ +1 Spire Key!", "Your chore earned a bonus key for the Mythic Spire.", "#c084fc");
+    }
+
     if (acc.totalChoresDone % 3 === 0) {
       notify(acc, "🎁 3-Chore Milestone Chest!", "Rolling bonus loot rewards!", "#f472b6");
       rollLoot(acc, "3-Chore Milestone Chest", 2);
@@ -275,18 +283,32 @@
     const pet = getAccountActivePet(acc);
     const greedRanks = (char.talents.mc_greed || 0);
     const classMult = char.charClass === "Merchant" ? 1.25 : 1;
-    const coins = Math.round((20 + enemy.level * 5) * classMult * (1 + 0.15 * greedRanks));
-    const xp = 30 + enemy.level * 10;
+    // Phase 6: rewards follow the level gap. Way stronger than the enemy = less XP
+    // (time for a harder zone); fighting up = bonus. Elites pay 1.5×.
+    const B = window.Balance;
+    const petGap = pet.level - enemy.level, charGap = char.level - enemy.level;
+    const eliteMult = enemy.elite && B ? B.ELITE.reward : 1;
+    const petMult = B ? B.rewardMult(petGap) : 1;
+    const charMult = B ? B.rewardMult(charGap) : 1;
+    const cMult = B ? B.coinMult(petGap) : 1;
+    const baseXp = 30 + enemy.level * 10;
+    const coins = Math.round((20 + enemy.level * 5) * classMult * (1 + 0.15 * greedRanks) * cMult * eliteMult);
+    const xp = Math.max(1, Math.round(baseXp * petMult * eliteMult));
+    const charXp = Math.max(1, Math.round(baseXp * charMult * eliteMult));
 
     acc.coins += coins;
     pet.bond = Math.min(100, pet.bond + 4);
-    grantCharXp(acc, char, xp, `Defeated ${enemy.name}`);
+    grantCharXp(acc, char, charXp, `Defeated ${enemy.name}`);
     grantPetXp(acc, pet, xp, `Defeated ${enemy.name}`);
     const jackpot = char.talents.mc_jackpot && Math.random() < 0.15;
-    rollLoot(acc, enemy.name, jackpot ? 2 : 1);
+    rollLoot(acc, enemy.name, (jackpot ? 2 : 1) + (enemy.elite ? 1 : 0));
     syncUiAndSave();
     if (window.Onboarding) Onboarding.refresh();
-    return { coins, xp };
+    let note = "";
+    if (enemy.elite) note = "⭐ Elite bonus: 1.5× rewards + extra loot!";
+    else if (petMult < 1) note = `⚪ ${pet.name} is too strong here (${Math.round(petMult * 100)}% XP) — try a harder zone!`;
+    else if (petMult > 1) note = `💪 Fought up a level: +${Math.round((petMult - 1) * 100)}% XP!`;
+    return { coins, xp, charXp, petMult, note };
   }
 
   // ---------- FEEDING & EVOLUTION ----------
@@ -304,6 +326,7 @@
     showToast(`🍖 Fed ${pet.name}!`, `Bond is now ${pet.bond}/100 (+20% XP at 80+ Bond). Attunement ${pet.attune}%.`, "#fb923c");
     grantPetXp(acc, pet, 20, "Starberry Treat", { noShare: true });
     syncUiAndSave();
+    if (window.Journey) Journey.event("feed");
   }
 
   function evolveActivePet() {
@@ -368,7 +391,8 @@
     panel.style.display = "block";
     const starsStr = "★".repeat(pet.stars) + "☆".repeat(Math.max(0, 5 - pet.stars));
     const next = EVOLUTION_TIERS.find(t => t.stars === pet.stars + 1);
-    const evoText = next ? `Evolve (${next.shardCost}✨ / Lvl ${next.minLevel})` : "Max Rank";
+    const ascNext = !next && window.Ascension ? Ascension.next(pet) : null;
+    const evoText = next ? `Evolve (${next.shardCost}✨ / Lvl ${next.minLevel})` : ascNext ? `Ascend at Lvl ${ascNext.level} (🐾 Pets)` : "Max Rank";
     const xpPct = Math.min(100, (pet.xp / petXpToNext(pet.level)) * 100);
 
     const recent = acc.lootLog.slice(0, 2);
@@ -383,14 +407,14 @@
 
     panel.innerHTML = `
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
-        <strong style="color:#facc15;font-size:13px;">${escapeHtml(pet.name)} • Lvl ${pet.level}</strong>
+        <strong style="color:#facc15;font-size:13px;">${escapeHtml(pet.name)}${window.Ascension && Ascension.rankOf(pet) ? ` <span style="color:#f0abfc;" title="Ascended: ${Ascension.info(pet).name}">${Ascension.stars(pet)}</span>` : ""} • Lvl ${pet.level}</strong>
         <span style="color:#f472b6;font-size:12px;letter-spacing:1px;">${starsStr}</span>
       </div>
       <div style="height:5px;background:#1e293b;border-radius:4px;overflow:hidden;margin-bottom:6px;">
         <div style="height:100%;width:${xpPct}%;background:#4ade80;"></div>
       </div>
       <div style="font-size:11px;color:#cbd5e1;margin-bottom:6px;">
-        Bond <strong>${pet.bond}/100</strong> • 🍖 ${acc.petTreats} • 🔮 ${acc.captureOrbs} • ✨ ${acc.starShards} • 🔥 ${acc.choreStreak}-day
+        Bond <strong>${pet.bond}/100</strong> • 🍖 ${acc.petTreats} • 🔮 ${acc.captureOrbs} • ✨ ${acc.starShards}${acc.sigils ? ` • ⚜️ ${acc.sigils}` : ""} • 🔥 ${acc.choreStreak}-day
       </div>
       ${allowanceRow}
       <div style="font-size:11px;color:#e2e8f0;background:rgba(30,41,59,0.75);border-radius:8px;padding:6px 8px;margin-bottom:8px;line-height:1.35;">

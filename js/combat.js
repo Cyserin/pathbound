@@ -23,8 +23,9 @@ function rank(obj, id) { return (obj.talents && obj.talents[id]) || 0; }
 // All combat numbers for the player's side come from here.
 // Phase 5: pet bonuses come from the SHARED role talents (× this pet's attunement)
 // plus the pet's species trait — see js/petmastery.js.
-function computePlayerCombatStats(char, pet, acc) {
-  const fx = window.PetMastery ? PetMastery.effectsFor(acc || getActiveAccount(), pet) : {};
+// ctx = { spire } (Phase 8: some weekly Spire events only work inside the Spire).
+function computePlayerCombatStats(char, pet, acc, ctx = {}) {
+  const fx = window.PetMastery ? PetMastery.effectsFor(acc || getActiveAccount(), pet, ctx) : {};
   const v = k => fx[k] || 0;
   const bmClass = char.charClass === "Beastmaster" ? 1.15 : 1;
   const bond = 1 + 0.10 * rank(char, "bm_bond");
@@ -79,15 +80,31 @@ window.startWildBattle = function (zoneLabel, forcedTemplate, forcedLevel, opts 
   const isNewSpecies = !acc.seenCreatures.includes(template.species) && !acc.pets.some(p => p.species === template.species);
   if (!acc.seenCreatures.includes(template.species)) acc.seenCreatures.push(template.species);
 
-  const enemyLevel = forcedLevel || Math.max(1, pet.level + Math.floor(Math.random() * 3) - 1);
+  const enemyLevel = forcedLevel || (window.Balance ? Balance.wildLevel(null, pet.level) : Math.max(1, pet.level + Math.floor(Math.random() * 3) - 1));
+  // Phase 9: what this fight was, for Journey steps, Bounties and the Creature Journal.
+  window.lastBattleInfo = {
+    species: template.species, level: enemyLevel, petLevel: pet.level,
+    elite: !opts.boss && Boolean(opts.elite), boss: Boolean(opts.boss), spire: Boolean(opts.spire),
+    zoneId: typeof currentZone !== "undefined" && currentZone ? currentZone.id : null
+  };
   const base = petStatsForLevel(template.role, enemyLevel);
   // Guardians (zone bosses): much tougher, can't be captured, and get angry at half HP.
   const boss = Boolean(opts.boss);
+  // Elite wilds (Phase 6): rare, above the zone's level, tougher, better rewards.
+  const elite = !boss && Boolean(opts.elite);
+  // Mythic Spire (Phase 7): Champions use Elite stats, Wardens use Guardian stats; neither can be captured.
+  const spire = opts.spire || null;
   // Wild creatures and Guardians use their species trait too.
   const efx = window.PetMastery ? PetMastery.enemyEffects(template) : {};
   const ev = k => efx[k] || 0;
-  const enemyMaxHp = Math.round(base.maxHp * (boss ? 2.4 : 0.8) * (1 + ev("hpPct")));
-  const player = computePlayerCombatStats(char, pet, acc);
+  const es = window.Balance
+    ? Balance.enemyStats(base, enemyLevel, efx, { boss, elite })
+    : { maxHp: Math.round(base.maxHp * (boss ? 2.4 : 0.8) * (1 + ev("hpPct"))), atk: Math.max(3, Math.round(base.atk * (boss ? 0.82 : 0.7) * (1 + ev("atkPct")))) };
+  const enemyMaxHp = es.maxHp;
+  const player = computePlayerCombatStats(char, pet, acc, { spire: Boolean(spire) });
+  // Phase 8 weekly event "Warden's Wrath": Spire Wardens enrage earlier.
+  const enrageAt = spire && spire.warden && window.Spire && Spire.weekly().id === "wrath" ? 0.6 : 0.5;
+  const conInfo = window.Balance ? Balance.con(enemyLevel, pet.level, boss ? "boss" : elite ? "elite" : "wild") : null;
 
   activeBattle = {
     zoneLabel,
@@ -99,7 +116,11 @@ window.startWildBattle = function (zoneLabel, forcedTemplate, forcedLevel, opts 
     isNewSpecies,
     enemyMaxHp,
     enemyHp: enemyMaxHp,
-    enemyAtk: Math.max(3, Math.round(base.atk * (boss ? 0.82 : 0.7) * (1 + ev("atkPct")))),
+    enemyAtk: es.atk,
+    elite,
+    con: conInfo,
+    rematch: Boolean(opts.rematch),
+    spire,
     enemyFx: {
       dodge: Math.min(0.3, ev("dodge")),
       reflect: Math.min(0.3, ev("reflectPct")),
@@ -110,6 +131,7 @@ window.startWildBattle = function (zoneLabel, forcedTemplate, forcedLevel, opts 
     lastStandUsed: false,
     boss,
     enraged: false,
+    enrageAt,
     player,
     playerMaxHp: player.maxHp,
     playerHp: player.maxHp,
@@ -118,14 +140,16 @@ window.startWildBattle = function (zoneLabel, forcedTemplate, forcedLevel, opts 
     cds: { heavy: 0, heal: 0, guard: 0 },
     busy: false,
     over: false,
-    log: boss
-      ? `👑 The Guardian ${template.species} (Lvl ${enemyLevel}) rises to face you! Guardians can't be captured — use Heavy Strike, Heal and Guard wisely!`
-      : `${isNewSpecies ? "✨ NEW SPECIES! " : ""}A wild Lvl ${enemyLevel} ${template.species} appeared in ${zoneLabel}! Weaken it below 50% HP to try a capture.`
+    log: spire
+      ? `🗼 ${spire.echo ? `Echo of Floor ${spire.floor}` : `Floor ${spire.floor}`}: ${spire.warden ? `the Warden ${template.species}` : `the Champion ${template.species}`} (Lvl ${enemyLevel}) blocks the way up!${spire.warden ? ` Wardens get ENRAGED at ${Math.round(enrageAt * 100)}% HP.` : ""} Spire foes can't be captured — win to climb!`
+      : boss
+      ? `👑 The Guardian ${template.species} (Lvl ${enemyLevel}) rises to face you!${opts.rematch && enemyLevel > (opts.baseLevel || enemyLevel) ? " It has grown stronger to match your pet!" : ""} Guardians can't be captured — use Heavy Strike, Heal and Guard wisely!`
+      : `${isNewSpecies ? "✨ NEW SPECIES! " : ""}${elite ? "⭐ An ELITE " : "A wild "}Lvl ${enemyLevel} ${template.species} appeared in ${zoneLabel}!${elite ? " Elites hit hard but drop extra loot." : ""} Weaken it below 50% HP to try a capture.`
   };
 
   saveState();
   document.getElementById("battle-title").textContent = boss ? zoneLabel : `⚔️ ${zoneLabel}`;
-  document.getElementById("modal-battle").classList.toggle("boss-battle", boss);
+  document.getElementById("modal-battle").classList.toggle("boss-battle", boss || Boolean(spire));
   document.getElementById("modal-battle").classList.remove("hidden");
   renderBattleModal();
   if (window.BattleStage) BattleStage.open(pet, template, { boss });
@@ -191,7 +215,7 @@ function renderBattleModal() {
   modal.querySelector(".battle-player-box").innerHTML = `
     <div id="battle-player-sprite" class="battle-sprite">${safeArtHtml(pet.art, pet.name, pet.species)}</div>
     <div>
-      <h3>${escapeHtml(pet.name)}</h3>
+      <h3>${escapeHtml(pet.name)}${window.Ascension && Ascension.rankOf(pet) ? ` <span class="asc-mark" title="Ascended: ${Ascension.info(pet).name}">${Ascension.stars(pet)}</span>` : ""}</h3>
       <p>Lvl ${pet.level} • ${pet.role} • ⚔️ ${b.player.atk}${shieldLabel}</p>
       <p class="battle-traits">${traitChip(pet.species, pet.role)}${typeof pet.attune === "number" ? `<span class="trait-chip attune-chip" title="How strongly ${escapeHtml(pet.name)} uses your ${pet.role} talents">🔗 ${pet.attune}%</span>` : ""}</p>
       <div class="hp-bar-wrap"><div class="hp-bar player-hp" style="width:${pPct}%"></div></div>
@@ -202,8 +226,8 @@ function renderBattleModal() {
     <div id="battle-enemy-sprite" class="battle-sprite">${safeArtHtml(b.enemyArt, b.enemyName, b.template.species)}</div>
     <div>
       <h3>${escapeHtml(b.enemyName)}</h3>
-      <p>${b.boss ? `👑 Guardian Lvl ${b.enemyLevel}${b.enraged ? " • 😡 Enraged" : ""}` : `Wild Lvl ${b.enemyLevel}`} • ${b.enemyRole}${b.boss ? "" : speciesTag}</p>
-      <p class="battle-traits">${traitChip(b.template.species, b.template.role)}</p>
+      <p>${b.spire ? `🗼 ${b.spire.warden ? "Warden" : "Champion"} Lvl ${b.enemyLevel}${b.enraged ? " • 😡 Enraged" : ""}` : b.boss ? `👑 Guardian Lvl ${b.enemyLevel}${b.enraged ? " • 😡 Enraged" : ""}` : `${b.elite ? "⭐ Elite" : "Wild"} Lvl ${b.enemyLevel}`} • ${b.enemyRole}${b.boss ? "" : speciesTag}</p>
+      <p class="battle-traits">${traitChip(b.template.species, b.template.role)}${b.con && window.Balance ? Balance.conHtml(b.con) : ""}</p>
       <div class="hp-bar-wrap"><div class="hp-bar enemy-hp" style="width:${ePct}%"></div></div>
       <small>HP: ${Math.max(0, b.enemyHp)} / ${b.enemyMaxHp}</small>
     </div>`;
@@ -212,13 +236,13 @@ function renderBattleModal() {
 
   const off = b.busy || b.over || autoAiEnabled;
   const dis = cond => (off || cond) ? "disabled" : "";
-  const canCapture = !b.boss && b.enemyHp / b.enemyMaxHp <= CAPTURE_HP_THRESHOLD;
+  const canCapture = !b.boss && !b.spire && b.enemyHp / b.enemyMaxHp <= CAPTURE_HP_THRESHOLD;
   document.getElementById("battle-actions").innerHTML = `
     <button class="btn-action" ${dis(false)} onclick="playerBattleAction('attack')">⚔️ Attack</button>
     <button class="btn-action" ${dis(b.cds.heavy > 0)} onclick="playerBattleAction('heavy')">💥 ${cdLabel(b, "heavy", "Heavy Strike")}</button>
     <button class="btn-action" ${dis(b.cds.heal > 0)} onclick="playerBattleAction('heal')">💚 ${cdLabel(b, "heal", "Heal")}</button>
     <button class="btn-action" ${dis(b.cds.guard > 0)} onclick="playerBattleAction('guard')">🛡️ ${cdLabel(b, "guard", "Guard")}</button>
-    ${b.boss ? `<button class="btn-action" disabled>👑 Can't capture Guardians</button>` : `<button class="btn-action" ${dis(!canCapture)} onclick="playerBattleAction('capture')">🔮 Capture (${acc.captureOrbs})</button>
+    ${b.spire ? `<button class="btn-action" disabled>🗼 Spire foes can't be captured</button>` : b.boss ? `<button class="btn-action" disabled>👑 Can't capture Guardians</button>` : `<button class="btn-action" ${dis(!canCapture)} onclick="playerBattleAction('capture')">🔮 Capture (${acc.captureOrbs})</button>
     <button class="btn-small" ${b.over ? "disabled" : ""} onclick="buyCaptureOrbInBattle()">+Orb (25c)</button>`}
     <button class="btn-small" ${b.over ? "disabled" : ""} onclick="toggleAutoAi()">🤖 Auto: ${autoAiEnabled ? "ON" : "OFF"}</button>
   `;
@@ -256,7 +280,7 @@ window.playerBattleAction = function (type, isAi = false) {
   const p = b.player;
 
   if (type === "capture") {
-    if (b.boss) { b.log = "Guardians can't be captured — defeat it instead!"; return renderBattleModal(); }
+    if (b.boss || b.spire) { b.log = `${b.spire ? "Spire foes" : "Guardians"} can't be captured — defeat it instead!`; return renderBattleModal(); }
     const hpRatio = b.enemyHp / b.enemyMaxHp;
     if (hpRatio > CAPTURE_HP_THRESHOLD) {
       b.log = `${b.enemyName} is too strong to capture (${Math.ceil(hpRatio * 100)}% HP). Get it to 50% or less!`;
@@ -269,13 +293,13 @@ window.playerBattleAction = function (type, isAi = false) {
     acc.captureOrbs -= 1;
     b.busy = true;
     triggerCombatAnimation(playerSprite(), "anim-lunge-player", "🔮", "shield");
-    const chance = Math.min(0.95, 0.45 + (1 - hpRatio) * 0.45 + (b.isNewSpecies ? 0.12 : 0) + p.captureBonus);
+    const chance = Math.min(0.95, 0.45 + (1 - hpRatio) * 0.45 + (b.isNewSpecies ? 0.12 : 0) + p.captureBonus - (b.elite ? 0.15 : 0));
     if (Math.random() < chance) {
       const captured = createPet(b.template, acc.id, b.enemyLevel);
       acc.pets.push(captured);
       b.over = true;
-      const reward = Progression.battleVictory(acc, { name: b.enemyName, level: b.enemyLevel, boss: false });
-      b.log = `🎉 Captured ${b.enemyName}! It joined your Pet Sanctuary. +${reward.coins} coins, +${reward.xp} XP.`;
+      const reward = Progression.battleVictory(acc, { name: b.enemyName, level: b.enemyLevel, boss: false, elite: b.elite });
+      b.log = `🎉 Captured ${b.enemyName}! It joined your Pet Sanctuary. +${reward.coins} coins, +${reward.xp} XP.${reward.note ? ` ${reward.note}` : ""}`;
       renderBattleModal();
       return finishBattleAfterDelay("captured");
     }
@@ -352,8 +376,9 @@ window.playerBattleAction = function (type, isAi = false) {
 
 function winBattle(b, acc) {
   b.over = true;
-  const reward = Progression.battleVictory(acc, { name: b.enemyName, level: b.enemyLevel, boss: b.boss });
-  b.log += b.boss ? ` 👑 The Guardian is defeated! +${reward.coins} Pet Coins & +${reward.xp} XP!` : ` Victory! +${reward.coins} Pet Coins & +${reward.xp} XP!`;
+  const reward = Progression.battleVictory(acc, { name: b.enemyName, level: b.enemyLevel, boss: b.boss, elite: b.elite });
+  b.log += b.spire ? ` 🗼 ${b.spire.echo ? `Echo of Floor ${b.spire.floor} won` : `Floor ${b.spire.floor} cleared`}! +${reward.coins} Pet Coins & +${reward.xp} XP!` : b.boss ? ` 👑 The Guardian is defeated! +${reward.coins} Pet Coins & +${reward.xp} XP!` : ` Victory! +${reward.coins} Pet Coins & +${reward.xp} XP!`;
+  if (reward.note) b.log += ` ${reward.note}`;
   renderBattleModal();
   finishBattleAfterDelay("won");
 }
@@ -409,9 +434,9 @@ function enemyTurn(pet) {
 
     if (b.enemyHp <= 0 && b.playerHp > 0) return winBattle(b, getActiveAccount());
 
-    if (b.boss && !b.enraged && b.enemyHp > 0 && b.enemyHp / b.enemyMaxHp <= 0.5) {
+    if (b.boss && !b.enraged && b.enemyHp > 0 && b.enemyHp / b.enemyMaxHp <= (b.enrageAt || 0.5)) {
       b.enraged = true;
-      b.enemyAtk = Math.round(b.enemyAtk * 1.25);
+      b.enemyAtk = Math.round(b.enemyAtk * (window.Balance ? Balance.BOSS.enrage : 1.25));
       b.log += ` 😡 ${b.enemyName} is ENRAGED — its attacks get stronger!`;
     }
 
@@ -419,7 +444,9 @@ function enemyTurn(pet) {
       b.over = true;
       // Even a loss teaches a little.
       if (window.PetMastery) { PetMastery.addAttune(pet, 4); saveState(); }
-      b.log += b.boss
+      b.log += b.spire
+        ? ` ${pet.name} is worn out. The Spire floor holds — level up, tune talents, and climb again!`
+        : b.boss
         ? ` ${pet.name} is worn out. Level up, train talents, and challenge the Guardian again!`
         : ` ${pet.name} is worn out and retreats to rest. Try again soon!`;
       renderBattleModal();

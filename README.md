@@ -15,6 +15,7 @@ A 3D pet-collecting exploration game where real-life chores earn allowance, coin
 - `js/world3d.js` — 3D world, movement, roaming creatures, gathering
 - `js/combat.js` — turn-based pet battles
 - `js/loops.js` — XP, levels, loot, chore streaks, evolution
+- `js/journey.js` — Journey quests (hub guides), Daily Bounties, Creature Journal
 - `js/ui.js` — talents, pets, chores, shop, GM tools
 
 The game must be opened from a web address (GitHub Pages, or a local server),

@@ -29,6 +29,7 @@
     </div>
 
     <div class="hud-right">
+      <button id="btn-journal" class="nav-btn hidden" title="Journal (J)">📖 Journal</button>
       <button class="nav-btn" data-modal="modal-map">🗺️ Map</button>
       <button class="nav-btn" data-modal="modal-chars">👤 Slots</button>
       <button class="nav-btn" data-modal="modal-talents">🌳 Talents</button>
@@ -189,6 +190,28 @@
     </div>
   </div>
 
+  <!-- MODAL: ADVENTURE JOURNAL (Phase 9) -->
+  <div id="modal-journal" class="modal hidden">
+    <div class="modal-content wide">
+      <div class="modal-header">
+        <h2>📖 Adventure Journal</h2>
+        <button class="close-modal">✕</button>
+      </div>
+      <div id="journal-body"></div>
+    </div>
+  </div>
+
+  <!-- MODAL: MYTHIC SPIRE (Phase 7) -->
+  <div id="modal-spire" class="modal hidden">
+    <div class="modal-content wide">
+      <div class="modal-header">
+        <h2>🗼 Mythic Spire</h2>
+        <button class="close-modal">✕</button>
+      </div>
+      <div id="spire-body"></div>
+    </div>
+  </div>
+
   <!-- MODAL: CHARACTER SLOTS & PATHS -->
   <div id="modal-chars" class="modal hidden">
     <div class="modal-content">
@@ -221,7 +244,7 @@
         <h2>🐾 Pet Sanctuary &amp; Sibling Trade</h2>
         <button class="close-modal">✕</button>
       </div>
-      <p class="sanct-note">🏡 Resting pets earn 20% of the XP your active pet earns. Pets behind your best one get 🚀 bonus XP to catch up. 🔗 Attunement grows when a pet battles.</p>
+      <p class="sanct-note">🏡 Resting pets earn 20% of the XP your active pet earns. Pets behind your best one get 🚀 bonus XP to catch up. 🔗 Attunement grows when a pet battles. ✦ 5★ pets at Lvl 30+ can Ascend for permanent power.</p>
       <div id="pet-sanctuary-list" class="grid-list"></div>
     </div>
   </div>
@@ -331,6 +354,15 @@
           <button id="btn-gm-rift" class="btn-small">Toggle Crossover Rift</button>
           <button id="btn-gm-reset-chores" class="btn-small">Reset Today's Chores (Both Kids)</button>
           <button id="btn-gm-clear-quests" class="btn-small">Clear Finished Bonus Quests</button>
+          <button id="btn-gm-spire-keys" class="btn-small">🗝️ Refill My Spire Keys</button>
+          <button id="btn-gm-spire-skip" class="btn-small">🗼 Skip My Spire +5 Floors</button>
+          <button id="btn-gm-sigils" class="btn-small">⚜️ +50 Sigils</button>
+          <button id="btn-gm-ascend-ready" class="btn-small">✦ Make My Pet Ascension-Ready</button>
+          <button id="btn-gm-spire-week" class="btn-small">📅 Preview Next Spire Week</button>
+          <button id="btn-gm-journey-skip" class="btn-small">🧭 Skip My Journey Step</button>
+          <button id="btn-gm-journey-reset" class="btn-small">🧭 Restart My Journey</button>
+          <button id="btn-gm-bounties" class="btn-small">📋 Finish My Bounties</button>
+          <button id="btn-gm-bounties-new" class="btn-small">📋 New Bounties</button>
           <hr />
           <h3>🧪 Testing</h3>
           <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
@@ -357,6 +389,10 @@
   <script src="js/hero.js"></script>
   <script src="js/state.js"></script>
   <script src="js/petmastery.js"></script>
+  <script src="js/balance.js"></script>
+  <script src="js/ascension.js"></script>
+  <script src="js/spire.js"></script>
+  <script src="js/spireshop.js"></script>
   <script src="js/loops.js"></script>
   <script src="js/world3d.js"></script>
   <script src="js/battlestage.js"></script>
@@ -365,5 +401,6 @@
   <script src="js/creator.js"></script>
   <script src="js/onboarding.js"></script>
   <script src="js/zones.js"></script>
+  <script src="js/journey.js"></script>
 </body>
 </html>

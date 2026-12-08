@@ -63,7 +63,7 @@
       scatter: [["lavaRock", 16], ["rock", 14], ["deadTree", 10], ["crystal", 4]],
       landmarks: [{ type: "lava" }, { type: "lava" }],
       crystal: [0xfb923c, 0xfacc15],
-      links: [{ to: "fw_pines", deg: 180 }],
+      links: [{ to: "fw_pines", deg: 180 }, { to: "fw_crown", deg: 0 }],
       nodes: [["gold", "Fire Opal Seam"], ["orb", "Phoenix Feather Shrine"], ["gold", "Obsidian Shards"], ["orb", "Ember Altar"]],
       chests: [{ id: "fw_ridge_c1", label: "Dragon's Tribute" }, { id: "fw_ridge_c2", label: "Forgotten Forge Chest", hidden: true }],
       guardian: { species: "Emberwing Drake", role: "Ranged", art: "🐉", level: 17 },
@@ -71,6 +71,26 @@
         { species: "Ember Fox", role: "Melee", art: "🦊" }, { species: "Acorn Dragon", role: "Ranged", art: "🐉" },
         { species: "Cinder Newt", role: "Ranged", art: "🦎" }, { species: "Magma Tortoise", role: "Tank", art: "🐢" },
         { species: "Ash Hawk", role: "Ranged", art: "🦅" }
+      ]
+    },
+
+    // Phase 7: Mythic zone — no level ceiling (wilds + Guardian grow with your pet) and home of the Mythic Spire.
+    fw_crown: {
+      path: "fablewood", tier: 5, mythic: true, endless: true, spire: true, name: "Eldertree Crown", icon: "🌟", levels: [16, 20], radius: 44,
+      unlock: { guardian: "fw_ridge", level: 18 },
+      sky: 0xffcf8a, fog: 0.016, ground: { style: "grass", base: "#4d7a3a", a: "rgba(250,204,21,0.22)", b: "rgba(20,60,20,0.22)" },
+      hill: 0x3f6a33, light: { hemi: 0xfff1c1, hemiI: 0.95, sun: 0xffd27a, sunI: 1.15 }, particles: { mode: "float", color: 0xfde047 },
+      scatter: [["tree", 22], ["flower", 12], ["bush", 8], ["giantMushroom", 6], ["crystal", 6], ["log", 3]],
+      landmarks: [{ type: "pond", color: 0x5eead4, glow: true }],
+      crystal: [0xfacc15, 0xfde68a],
+      links: [{ to: "fw_ridge", deg: 180 }],
+      nodes: [["gold", "Golden Sap Bloom"], ["orb", "Elder Spirit Shrine"], ["gold", "Sunlit Acorn Hoard"], ["orb", "Starfall Blossom"]],
+      chests: [{ id: "fw_crown_c1", label: "Elder's Offering" }, { id: "fw_crown_c2", label: "Canopy Nest Hoard", hidden: true }],
+      guardian: { species: "Eldertree Ancient", role: "Healer", art: "🌳", level: 21, endless: true },
+      pool: [
+        { species: "Sunpetal Fox", role: "Melee", art: "🦊" }, { species: "Gilded Owl", role: "Ranged", art: "🦉" },
+        { species: "Bloomheart Bear", role: "Tank", art: "🐻" }, { species: "Dawnwing Moth", role: "Healer", art: "🦋" },
+        { species: "Howl Wolf", role: "Melee", art: "🐺" }, { species: "Emberwing Drake", role: "Ranged", art: "🐉" }
       ]
     },
 
@@ -130,7 +150,7 @@
       scatter: [["scrap", 16], ["pylon", 8], ["console", 6], ["rock", 6]],
       landmarks: [{ type: "lava", color: 0xef4444 }],
       pylonCore: 0xef4444,
-      links: [{ to: "sl_reef", deg: 180 }],
+      links: [{ to: "sl_reef", deg: 180 }, { to: "sl_horizon", deg: 0 }],
       nodes: [["gold", "Salvage Heap"], ["orb", "Escape Pod Beacon"], ["gold", "Reactor Core Fragment"], ["orb", "Shield Generator"]],
       chests: [{ id: "sl_dread_c1", label: "Captain's Safe" }, { id: "sl_dread_c2", label: "Hidden Cargo Hold", hidden: true }],
       guardian: { species: "Overseer Mech", role: "Tank", art: "🤖", level: 17 },
@@ -138,6 +158,27 @@
         { species: "Rover Bot", role: "Tank", art: "🤖" }, { species: "Pulse Drone", role: "Ranged", art: "🛰️" },
         { species: "Gear Mite", role: "Melee", art: "⚙️" }, { species: "Sentinel Unit", role: "Tank", art: "🤖" },
         { species: "Plasma Wisp", role: "Ranged", art: "⚡" }
+      ]
+    },
+
+    // Phase 7: Mythic zone.
+    sl_horizon: {
+      path: "starlight", tier: 5, mythic: true, endless: true, spire: true, name: "Event Horizon", icon: "🌌", levels: [16, 20], radius: 44,
+      unlock: { guardian: "sl_dread", level: 18 },
+      sky: 0x07031a, fog: 0.02, ground: { style: "grid", base: "#140b2e", a: "rgba(192,132,252,0.24)", b: "rgba(56,189,248,0.12)" },
+      hill: 0x0c0620, light: { hemi: 0xddd6fe, hemiI: 0.85, sun: 0xc4b5fd, sunI: 0.95 }, particles: { mode: "rise", color: 0xc084fc },
+      scatter: [["crystal", 16], ["pylon", 8], ["rock", 8], ["jellyPlant", 6], ["console", 4]],
+      landmarks: [{ type: "crater" }, { type: "crater" }, { type: "pond", color: 0x7c3aed, glow: true }],
+      crystal: [0xc084fc, 0x38bdf8, 0xf0abfc],
+      pylonCore: 0xc084fc,
+      links: [{ to: "sl_dread", deg: 180 }],
+      nodes: [["gold", "Neutron Star Fragment"], ["orb", "Gravity Well Beacon"], ["gold", "Dark Matter Crystal"], ["orb", "Wormhole Echo"]],
+      chests: [{ id: "sl_horizon_c1", label: "Lost Probe Vault" }, { id: "sl_horizon_c2", label: "Edge-of-Space Capsule", hidden: true }],
+      guardian: { species: "Void Sovereign", role: "Ranged", art: "👁️", level: 21, endless: true },
+      pool: [
+        { species: "Quasar Lynx", role: "Melee", art: "🐆" }, { species: "Gravity Slime", role: "Tank", art: "🫧" },
+        { species: "Nova Moth", role: "Healer", art: "🦋" }, { species: "Plasma Wisp", role: "Ranged", art: "⚡" },
+        { species: "Sentinel Unit", role: "Tank", art: "🤖" }, { species: "Star Ray", role: "Ranged", art: "🐠" }
       ]
     },
 
@@ -195,7 +236,7 @@
       scatter: [["lavaRock", 18], ["ruin", 6], ["rock", 10], ["crystal", 4]],
       landmarks: [{ type: "lava" }, { type: "lava" }, { type: "lava" }],
       crystal: [0xef4444, 0xf97316],
-      links: [{ to: "ct_frost", deg: 180 }],
+      links: [{ to: "ct_frost", deg: 180 }, { to: "ct_throne", deg: 0 }],
       nodes: [["gold", "Dragon Hoard Spill"], ["orb", "Wyrmfire Altar"], ["gold", "Molten Gold Seam"], ["orb", "Ancient Rune Circle"]],
       chests: [{ id: "ct_maw_c1", label: "Fallen Champion's Chest" }, { id: "ct_maw_c2", label: "Wyrm's Secret Vault", hidden: true }],
       guardian: { species: "Ashen Wyrm", role: "Ranged", art: "🐲", level: 17 },
@@ -203,6 +244,25 @@
         { species: "Astral Phoenix", role: "Healer", art: "🦅" }, { species: "Magma Golem", role: "Tank", art: "🗿" },
         { species: "Ash Drake", role: "Melee", art: "🐲" }, { species: "Cinder Imp", role: "Ranged", art: "🔥" },
         { species: "Shadow Stalker", role: "Melee", art: "🐈‍⬛" }
+      ]
+    },
+    // Phase 7: Mythic zone.
+    ct_throne: {
+      path: "citadel", tier: 5, mythic: true, endless: true, spire: true, name: "Throne of Ages", icon: "👑", levels: [16, 20], radius: 44,
+      unlock: { guardian: "ct_maw", level: 18 },
+      sky: 0x7aa2e3, fog: 0.014, ground: { style: "tiles", base: "#3a3f52", a: "rgba(250,204,21,0.25)", b: "rgba(0,0,0,0.08)" },
+      hill: 0x56607a, light: { hemi: 0xffffff, hemiI: 1.0, sun: 0xfff3c4, sunI: 1.15 }, particles: { mode: "float", color: 0xfef08a },
+      scatter: [["pillar", 12], ["brazier", 8], ["ruin", 6], ["crystal", 6], ["rock", 4]],
+      landmarks: [{ type: "pond", color: 0x93c5fd, glow: true }],
+      crystal: [0xfacc15, 0xfef9c3],
+      links: [{ to: "ct_maw", deg: 180 }],
+      nodes: [["gold", "Royal Treasury Spill"], ["orb", "Oath Shrine"], ["gold", "Crown Jewel Cache"], ["orb", "Hall of Heroes Altar"]],
+      chests: [{ id: "ct_throne_c1", label: "King's Tribute Chest" }, { id: "ct_throne_c2", label: "Forgotten Crown Vault", hidden: true }],
+      guardian: { species: "Ageless King", role: "Tank", art: "👑", level: 21, endless: true },
+      pool: [
+        { species: "Radiant Seraph", role: "Healer", art: "🕊️" }, { species: "Templar Golem", role: "Tank", art: "🗿" },
+        { species: "Oathsworn Hound", role: "Melee", art: "🐕" }, { species: "Astral Phoenix", role: "Healer", art: "🦅" },
+        { species: "Runeforge Wolf", role: "Melee", art: "🐺" }, { species: "Frost Wyrmling", role: "Ranged", art: "🐉" }
       ]
     }
   };
@@ -213,6 +273,11 @@
 
   const el = id => document.getElementById(id);
   const dayKey = () => (window.Progression ? Progression.dayKey() : new Date().toISOString().slice(0, 10));
+
+  // "Lvl 12–16", or "Lvl 16+" for Mythic zones (no ceiling).
+  function rangeText(zone) {
+    return zone.endless ? `Lvl ${zone.levels[0]}+` : `Lvl ${zone.levels[0]}–${zone.levels[1]}`;
+  }
 
   function forPath(path) {
     return Object.values(ZONES).filter(z => z.path === path).sort((a, b) => a.tier - b.tier);
@@ -292,6 +357,7 @@
     showPathboundToast(`🧰 ${chest.label}`, `🪙 +${coins} Pet Coins${extra}${chest.hidden ? " • Secret chest!" : ""}`, "#facc15");
     Progression.rollLoot(acc, chest.label, chest.hidden ? 2 : 1);
     afterReward();
+    if (window.Journey) Journey.event(chest.hidden ? "hidden" : "chest", { zoneId: zone.id });
     return true;
   }
 
@@ -310,7 +376,8 @@
       Progression.grantCharXp(acc, char, 150 * tier, `Defeated ${zone.guardian.species}`);
       Progression.rollLoot(acc, zone.guardian.species, 3);
       const next = forPath(zone.path).find(n => n.unlock && n.unlock.guardian === zoneId);
-      showPathboundToast(`👑 Guardian Defeated!`, `${zone.guardian.species} • 🪙 +${coins} • ✨ +2 Star Shards${next ? ` • ${next.icon} ${next.name} unlocked!` : ""}`, "#f472b6");
+      const spire = zone.spire ? " • 🗼 The Mythic Spire is open!" : "";
+      showPathboundToast(`👑 Guardian Defeated!`, `${zone.guardian.species} • 🪙 +${coins} • ✨ +2 Star Shards${next ? ` • ${next.icon} ${next.name} unlocked!` : ""}${spire}`, "#f472b6");
       window.pushRealmChat("Milestone", `${char.name} defeated the Guardian ${zone.guardian.species} in ${zone.name}!`);
     } else {
       const coins = 60 * tier;
@@ -356,7 +423,7 @@
     if (!b || !zone) return;
     const pathName = GAME_DATA.themes[zone.path] ? GAME_DATA.themes[zone.path].name.split(" (")[0] : "";
     b.innerHTML = `<div class="zb-icon">${zone.icon}</div><div class="zb-name">${escapeHtml(zone.name)}</div>
-      <div class="zb-sub">${zone.tutorial ? "Tutorial" : `Lvl ${zone.levels[0]}–${zone.levels[1]} • ${pathName}`}</div>`;
+      <div class="zb-sub">${zone.tutorial ? "Tutorial" : `${rangeText(zone)}${zone.mythic ? " • ✨ Mythic" : ""} • ${pathName}`}</div>`;
     b.classList.remove("show");
     void b.offsetWidth;
     b.classList.add("show");
@@ -384,8 +451,10 @@
       if (zone.guardian) {
         const beaten = guardianBeaten(char, zone.id);
         const today = guardianDoneToday(char, zone.id);
-        guardianLine = `<div class="mz-line">👑 ${escapeHtml(zone.guardian.species)} (Lvl ${zone.guardian.level}) — ${beaten ? (today ? "✅ beaten today" : "✅ defeated • rematch ready") : "⚔️ undefeated"}</div>`;
+        const range = !beaten ? "" : zone.guardian.endless ? "+" : `–${zone.guardian.level + (window.Balance ? Balance.GUARDIAN_REMATCH_MAX : 0)}`;
+        guardianLine = `<div class="mz-line">👑 ${escapeHtml(zone.guardian.species)} (Lvl ${zone.guardian.level}${range}) — ${beaten ? (today ? "✅ beaten today" : "✅ defeated • rematch ready") : "⚔️ undefeated"}</div>`;
       }
+      if (zone.spire && window.Spire) guardianLine += Spire.mapLine(acc, char, zone);
       let status, btn = "";
       if (here) status = `<span class="mz-chip here">📍 You are here</span>`;
       else if (!info.ok) status = `<span class="mz-chip locked">🔒 ${escapeHtml(info.reason)}</span>`;
@@ -393,12 +462,16 @@
       else status = `<span class="mz-chip open">🧭 Unexplored — walk through a portal to find it</span>`;
       const canWarp = !here && info.ok && (found || acc.isGM);
       if (canWarp) btn = `<button class="btn-action" onclick="Zones.travel('${zone.id}')">${found ? "✨ Fast Travel" : "🛡️ GM Warp"}</button>`;
-      const lvlWarn = info.ok && !here && char.level < zone.levels[0] - 1 ? `<div class="mz-line warn">⚠️ Recommended Lvl ${zone.levels[0]}+ — creatures here are tough!</div>` : "";
+      const pet = typeof getActivePet === "function" ? getActivePet() : null;
+      let lvlWarn = info.ok && !here && char.level < zone.levels[0] - 1 ? `<div class="mz-line warn">⚠️ Recommended Lvl ${zone.levels[0]}+ — creatures here are tough!</div>` : "";
+      if (info.ok && pet && zone.endless && pet.level >= zone.levels[0] - 1) lvlWarn += `<div class="mz-line good">✨ Mythic zone — creatures grow with ${escapeHtml(pet.name)}, no level cap</div>`;
+      else if (info.ok && pet && !zone.hub && pet.level >= zone.levels[1] + 3) lvlWarn += `<div class="mz-line easy">⚪ ${escapeHtml(pet.name)} has outgrown this zone — less XP here</div>`;
+      else if (info.ok && pet && !zone.hub && pet.level >= zone.levels[0] - 1 && pet.level <= zone.levels[1] + 2) lvlWarn += `<div class="mz-line good">🟢 Good level for ${escapeHtml(pet.name)}</div>`;
       return `${i ? `<div class="mz-link ${info.ok ? "" : "locked"}"></div>` : ""}
         <div class="map-zone ${here ? "here" : ""} ${info.ok ? "" : "locked"}" style="--zc:#${(zone.sky).toString(16).padStart(6, "0")}">
           <div class="mz-icon">${info.ok || found ? zone.icon : "❔"}</div>
           <div class="mz-info">
-            <div class="mz-title">${escapeHtml(zone.name)} <small>Lvl ${zone.levels[0]}–${zone.levels[1]}${zone.hub ? " • Town" : ""}</small></div>
+            <div class="mz-title">${escapeHtml(zone.name)} <small>${rangeText(zone)}${zone.hub ? " • Town" : ""}${zone.mythic ? " • ✨ Mythic" : ""}</small></div>
             ${status}
             ${guardianLine}
             <div class="mz-line">🧰 Chests today: ${chestsOpen}/${totalChests} opened${totalChests > 1 ? " (one is hidden!)" : ""}</div>
@@ -475,7 +548,7 @@
   };
 
   window.Zones = {
-    ZONES, MEADOW, forPath, hubFor, ensureState, current, unlockInfo, discover, openChest,
+    ZONES, MEADOW, rangeText, forPath, hubFor, ensureState, current, unlockInfo, discover, openChest,
     chestReady, guardianBeaten, guardianDoneToday, onGuardianDefeated, travel, showBanner, renderMap, drawMinimap
   };
 })();
