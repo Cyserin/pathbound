@@ -256,6 +256,11 @@ const HeroModels = (() => {
     return { group, swings };
   }
 
+  // Phase 14: each cloned hero has its own skeleton, and three.js keeps a little
+  // bone texture on the GPU for it until skeleton.dispose() is called.
+  function disposeSkeletons(obj) {
+    if (obj) obj.traverse(o => { if (o.isSkinnedMesh && o.skeleton) o.skeleton.dispose(); });
+  }
   function disposeTree(obj) {
     obj.traverse(o => { if (o.isMesh && o.geometry) o.geometry.dispose(); });
   }
@@ -420,6 +425,7 @@ const HeroModels = (() => {
       if (!this.ready) return this.loadPromise.then(() => this.setAppearance(this.appearance));
       if (lookChanged) {
         this.group.remove(this.model);
+        disposeSkeletons(this.model);
         if (this.mixer) this.mixer.stopAllAction();
         this.ready = false;
         this.loadPromise = this._load();
@@ -494,6 +500,7 @@ const HeroModels = (() => {
     dispose() {
       if (this.group.parent) this.group.parent.remove(this.group);
       if (this.mixer) this.mixer.stopAllAction();
+      disposeSkeletons(this.model);
     }
   }
 

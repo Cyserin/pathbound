@@ -734,7 +734,9 @@ function renderAccountModal() {
       <input id="account-pw-new2" type="password" placeholder="New password again" autocomplete="new-password" />
       <p id="account-pw-msg" class="login-error hidden"></p>
       <button type="submit" class="btn-small">Save New Password</button>
-    </form>` : `<p><small>${acc.isGM ? "Kids' usernames + passwords live in 🛡️ GM Forge → 🔑 Player Logins." : "Back to Dad with the ⬅️ button in the 🧪 Playtest panel."}</small></p>`}`;
+    </form>` : `<p><small>${acc.isGM ? "Kids' usernames + passwords live in 🛡️ GM Forge → 🔑 Player Logins." : "Back to Dad with the ⬅️ button in the 🧪 Playtest panel."}</small></p>`}}
+    ${window.Gfx ? Gfx.accountHtml() : ""}`;
+  if (window.Gfx) Gfx.bindAccount(body);
   document.getElementById("btn-account-signout").addEventListener("click", () => {
     if (kid && !confirm("Sign out? You'll need your username and password to come back.")) return;
     signOut();

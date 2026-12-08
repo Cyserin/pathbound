@@ -151,7 +151,7 @@ const Creator = (() => {
     if (!preview) {
       const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
       renderer.outputEncoding = THREE.sRGBEncoding;
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      renderer.setPixelRatio(window.Gfx ? Gfx.pixelRatio() : Math.min(window.devicePixelRatio || 1, 2));
       const scene = new THREE.Scene();
       scene.add(new THREE.HemisphereLight(0xffffff, 0x445566, 1.0));
       const key = new THREE.DirectionalLight(0xfff4e0, 1.1);

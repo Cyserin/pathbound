@@ -14,6 +14,7 @@
   const SPRINT = { mult: 1.45, drain: 13, regen: 24, delay: 0.7, restart: 25 }; // stamina is 0–100
   const RIDE_MULT = 1.7;
 
+  // shift (Phase 14) = slide the mount back so the hero sits further forward (Stego: in front of the plates).
   // h = model size (height, or length for long bodies), seat = fallback hip height
   // (the real seat is measured from the model's back once it loads), len = body length (pet trails behind).
   const MOUNTS = {
@@ -30,7 +31,7 @@
     shiba:  { name: "Sunny Shiba",   icon: "🐶", cost: 900,  model: "animal_shibainu",  h: 1.75, seat: 0.95, len: 1.7, blurb: "A happy, bouncy pup who loves long runs." },
     trike:  { name: "Triceratops",   icon: "🦕", cost: 1200, model: "dino_triceratops", h: 2.7,  seat: 1.0,  len: 2.4,
               recolor: { LightBrown: 0xfde68a, Brown: 0xb45309, Purple: 0x0ea5e9 }, blurb: "Three horns, zero worries." },
-    stego:  { name: "Plated Stego",  icon: "🦕", cost: 1200, model: "dino_stegosaurus", h: 2.4,  seat: 1.0,  len: 2.4,
+    stego:  { name: "Plated Stego",  icon: "🦕", cost: 1200, model: "dino_stegosaurus", h: 2.4,  seat: 1.0,  len: 2.4, shift: 0.8, seatX: 0.24,
               recolor: { Purple: 0x84cc16, LightBrown: 0xfacc15, Brown: 0xea580c }, blurb: "A gentle giant with a spiky back. Hold on tight!" }
   };
   const PATH_MOUNT = { fablewood: "wolf", starlight: "manta", citadel: "raptor" };
@@ -97,6 +98,7 @@
     ride.root = root;
     root.userData = { mountId: id };
     root.scale.setScalar(0.25);
+    root.position.z = -(m.shift || 0);
     playerMesh.add(root);
     riding = ride;
     playerHero.setRiding(true, m.seat);
@@ -115,12 +117,16 @@
     root.scale.setScalar(1);
     root.updateMatrixWorld(true);
     let best = null;
-    [-0.15, 0, 0.15].forEach(dz => {
-      const from = root.localToWorld(new THREE.Vector3(0, 8, dz));
+    const md = MOUNTS[ride.id] || {};
+    const sh = md.shift || 0;
+    // seatX: measure beside the spine (the Stego's plates run straight down the middle)
+    const xs = md.seatX ? [-md.seatX, md.seatX] : [0];
+    xs.forEach(dx => [-0.15, 0, 0.15].forEach(dz => {
+      const from = root.localToWorld(new THREE.Vector3(dx, 8, dz + sh));
       ray.set(from, new THREE.Vector3(0, -1, 0));
       const hit = ray.intersectObject(handle.model, true)[0];
       if (hit) { const y = root.worldToLocal(hit.point.clone()).y; if (best == null || y > best) best = y; }
-    });
+    }));
     root.scale.setScalar(saved);
     root.updateMatrixWorld(true);
     if (best != null && best > 0.3 && best < 3.5) {

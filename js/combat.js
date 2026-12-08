@@ -151,6 +151,7 @@ window.startWildBattle = function (zoneLabel, forcedTemplate, forcedLevel, opts 
   document.getElementById("battle-title").textContent = boss ? zoneLabel : `⚔️ ${zoneLabel}`;
   document.getElementById("modal-battle").classList.toggle("boss-battle", boss || Boolean(spire));
   document.getElementById("modal-battle").classList.remove("hidden");
+  if (window.Gfx) Gfx.battleIn(spire ? "boss" : boss ? "boss" : elite ? "elite" : "wild"); // Phase 14
   renderBattleModal();
   if (window.BattleStage) BattleStage.open(pet, template, { boss });
   // Phase 11: first-time battle coach (how to battle / Guardians / Elites).
@@ -466,6 +467,7 @@ function finishBattleAfterDelay(outcome) {
   setTimeout(() => {
     if (window.BattleStage) BattleStage.close();
     document.getElementById("modal-battle").classList.add("hidden");
+    if (window.Gfx) Gfx.battleOut(outcome);
     activeBattle = null;
     if (window.onWildBattleEnded) window.onWildBattleEnded(outcome);
     if (window.refreshPathboundLoops) window.refreshPathboundLoops();
@@ -477,6 +479,7 @@ window.fleeBattle = function () {
   if (window.BattleStage) BattleStage.close();
   activeBattle = null;
   document.getElementById("modal-battle").classList.add("hidden");
+  if (window.Gfx) Gfx.battleOut("fled");
   if (window.onWildBattleEnded) window.onWildBattleEnded("fled");
 };
 

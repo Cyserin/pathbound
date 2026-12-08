@@ -736,3 +736,41 @@ body.no-hud .stamina-bar { display: none !important; }
 .mount-note { margin: 0 0 4px; color: #cbd5e1; font-size: 0.9rem; }
 .mz-camps { margin-top: 6px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .mz-camps .camp-go { font-size: 0.8rem; }
+
+/* ---------- Phase 14: graphics setting, FPS pill, battle transition ---------- */
+.gfx-row { display: flex; gap: 6px; flex-wrap: wrap; margin: 6px 0; }
+.gfx-btn.active { background: #facc15; color: #1e293b; border-color: #facc15; font-weight: 700; }
+.gfx-note { margin: 4px 0; opacity: 0.85; }
+.gfx-fps-toggle { display: flex; align-items: center; gap: 6px; font-size: 0.9rem; margin-top: 6px; cursor: pointer; }
+#gfx-fps {
+  position: fixed; top: 6px; left: 50%; transform: translateX(-50%); z-index: 9998;
+  background: rgba(15,23,42,0.82); color: #bbf7d0; border: 1px solid #15803d;
+  font: 600 12px/1 system-ui, sans-serif; padding: 5px 9px; border-radius: 999px; pointer-events: none;
+}
+#gfx-fps.slow { color: #fecaca; border-color: #b91c1c; }
+.battle-swirl { position: fixed; inset: 0; z-index: 9990; pointer-events: none; overflow: hidden; }
+.battle-swirl .bs-rays, .battle-swirl .bs-flash { position: absolute; inset: -50%; }
+.battle-swirl .bs-rays {
+  background: repeating-conic-gradient(from 0deg, var(--bs-c, rgba(255,255,255,0.55)) 0deg 9deg, transparent 9deg 22deg);
+  -webkit-mask: radial-gradient(circle, transparent 0 8%, #000 38%);
+          mask: radial-gradient(circle, transparent 0 8%, #000 38%);
+  opacity: 0;
+}
+.battle-swirl .bs-flash { background: radial-gradient(circle, var(--bs-f, #fff) 0%, transparent 60%); opacity: 0; }
+.bs-in .bs-rays { animation: bs-spin 0.65s ease-out forwards; }
+.bs-in .bs-flash { animation: bs-flash 0.5s ease-out forwards; }
+.bs-in.bs-lite .bs-rays { display: none; }
+.bs-elite { --bs-c: rgba(250,204,21,0.6); --bs-f: #fde68a; }
+.bs-boss { --bs-c: rgba(248,113,113,0.6); --bs-f: #fecaca; }
+.bs-out .bs-rays { display: none; }
+.bs-out .bs-flash { inset: 0; animation: bs-fade 0.55s ease-out forwards; }
+.bs-win { --bs-f: rgba(250,204,21,0.55); }
+.bs-lose { --bs-f: rgba(15,23,42,0.75); }
+.bs-flee { --bs-f: rgba(148,163,184,0.45); }
+.bs-out .bs-flash { background: var(--bs-f); }
+@keyframes bs-spin { 0% { opacity: 0; transform: rotate(0deg) scale(1.6); } 25% { opacity: 1; } 100% { opacity: 0; transform: rotate(120deg) scale(0.6); } }
+@keyframes bs-flash { 0% { opacity: 0; } 30% { opacity: 0.9; } 100% { opacity: 0; } }
+@keyframes bs-fade { 0% { opacity: 1; } 100% { opacity: 0; } }
+#modal-battle .modal-content.battle-pop { animation: battle-pop 0.38s cubic-bezier(.2,1.4,.4,1) both; }
+@keyframes battle-pop { 0% { transform: scale(0.82); opacity: 0; } 100% { transform: scale(1); opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .battle-swirl { display: none; } #modal-battle .modal-content.battle-pop { animation: none; } }

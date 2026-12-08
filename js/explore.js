@@ -229,6 +229,7 @@
         const d = minD + h.rnd() * (R - 6 - minD);
         const p = h.ang(deg, d);
         if (!h.free(p.x, p.z, tries < 60 ? 7 : 5)) continue;
+        if (tries < 70 && h.farFrom && h.farFrom.some(q => Math.hypot(p.x - q.x, p.z - q.z) < q.r)) continue; // Phase 14
         h.reserve(p.x, p.z, 5.5);
         addFlatPad(p.x, p.z, spot.kind === "lookout" ? 2.5 : 4);
         const obj = buildSetPiece(spot, p.x, p.z, zone, h.rnd);
