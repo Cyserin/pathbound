@@ -659,6 +659,13 @@ document.getElementById("btn-mark-paid").addEventListener("click", () => {
   showPathboundToast("New month started", "Balances reset the next time each kid plays. Payout history is kept.", "#4ade80");
 });
 
+document.getElementById("btn-gm-spire-keys").addEventListener("click", () => { if (window.Spire) Spire.gmRefillKeys(); });
+document.getElementById("btn-gm-spire-skip").addEventListener("click", () => {
+  if (!window.Spire) return;
+  Spire.gmSkipFloors(5);
+  if (window.refreshSpireGate) window.refreshSpireGate();
+});
+
 document.getElementById("btn-gm-rift").addEventListener("click", () => {
   appState.crossoverActive = !appState.crossoverActive;
   Realm.saveMeta();

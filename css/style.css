@@ -490,3 +490,29 @@ body.no-hud #minimap-wrap, body.no-hud .zone-banner { display: none !important; 
 .con-chip.con-good { background: rgba(74, 222, 128, 0.16); border-color: rgba(74, 222, 128, 0.55); color: #dcfce7; }
 .con-chip.con-tough { background: rgba(251, 146, 60, 0.18); border-color: rgba(251, 146, 60, 0.6); color: #ffedd5; }
 .con-chip.con-danger { background: rgba(248, 113, 113, 0.2); border-color: rgba(248, 113, 113, 0.65); color: #fee2e2; }
+
+/* ---------- Phase 7: Mythic zones & Mythic Spire ---------- */
+.mz-line.spire { color: #d8b4fe; }
+.spire-sealed { padding: 22px; text-align: center; border: 1px dashed #f87171; border-radius: 14px; line-height: 1.6; }
+.spire-grid { display: grid; grid-template-columns: 1.3fr 1fr; gap: 12px; }
+.spire-grid .spire-card:last-child { grid-column: 1 / -1; }
+.spire-card { background: rgba(46,16,101,0.35); border: 1px solid rgba(192,132,252,0.45); border-radius: 14px; padding: 12px 14px; display: flex; flex-direction: column; gap: 6px; }
+.spire-next { border-color: #c084fc; box-shadow: 0 0 18px rgba(192,132,252,0.25); }
+.spire-label { font-weight: 800; color: #e9d5ff; }
+.spire-foe { display: flex; gap: 12px; align-items: center; }
+.spire-art { width: 72px; height: 72px; font-size: 2.6rem; display: flex; align-items: center; justify-content: center; border-radius: 12px; background: rgba(0,0,0,0.3); overflow: hidden; flex-shrink: 0; }
+.spire-art img { width: 100%; height: 100%; object-fit: contain; }
+.spire-foe-name { font-weight: 800; font-size: 1.1rem; }
+.spire-keys { display: flex; align-items: center; gap: 3px; font-size: 1.2rem; flex-wrap: wrap; }
+.spire-keys span.used { filter: grayscale(1); opacity: 0.35; }
+.spire-keys small { font-size: 0.8rem; opacity: 0.85; margin-left: 6px; }
+.spire-floor { display: flex; justify-content: space-between; gap: 8px; padding: 6px 10px; border-radius: 10px; background: rgba(0,0,0,0.25); font-size: 0.88rem; }
+.spire-floor.next { outline: 2px solid #c084fc; background: rgba(192,132,252,0.18); }
+.spire-floor.done { opacity: 0.65; }
+.spire-floor span { opacity: 0.9; }
+.spire-ms { color: #fde047; }
+.spire-board { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 4px; }
+.spire-board li { display: flex; justify-content: space-between; gap: 8px; padding: 5px 10px; border-radius: 8px; background: rgba(0,0,0,0.22); }
+.spire-board small { opacity: 0.8; margin-left: 4px; }
+.spire-title-pick select { margin-left: 6px; }
+@media (max-width: 640px) { .spire-grid { grid-template-columns: 1fr; } }

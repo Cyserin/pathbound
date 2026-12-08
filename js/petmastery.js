@@ -94,7 +94,12 @@
     "Valorguard Gryphon": "sturdy", "Runeforge Wolf": "fierce", "Runic Construct": "thickhide",
     "Shadow Stalker": "pounce", "Astral Phoenix": "sunsoak", "Stone Gargoyle": "spiky", "Moat Serpent": "slippery",
     "Snow Yeti": "sturdy", "Frost Hare": "kind", "Ice Wisp": "siphon", "Frost Wyrmling": "overcharge",
-    "Magma Golem": "thickhide", "Drowned Knight": "royal", "Frost Titan": "royal", "Ashen Wyrm": "royal"
+    "Magma Golem": "thickhide", "Drowned Knight": "royal", "Frost Titan": "royal", "Ashen Wyrm": "royal",
+    // Phase 7: Mythic zones
+    "Sunpetal Fox": "quick", "Gilded Owl": "lucky", "Bloomheart Bear": "sturdy", "Dawnwing Moth": "kind",
+    "Quasar Lynx": "pounce", "Gravity Slime": "shell", "Nova Moth": "siphon",
+    "Radiant Seraph": "sunsoak", "Templar Golem": "thickhide", "Oathsworn Hound": "fierce",
+    "Eldertree Ancient": "royal", "Void Sovereign": "royal", "Ageless King": "royal"
   };
   const ROLE_FALLBACK = { Tank: "sturdy", Healer: "kind", Melee: "fierce", Ranged: "quick" };
 

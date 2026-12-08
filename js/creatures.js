@@ -89,7 +89,21 @@
     "Ashen Wyrm": S("dino_trex", 1.0, { recolor: { Green: 0x3f3f46, LightGreen: 0x71717a, LightYellow: 0xfdba74 }, glow: [0x7f1d1d, 0.2] }),
     "Magma Golem": S("space_large", 1.0, { desat: 0.85, tint: 0xffa47e, glow: [0x9a3412, 0.35] }),
     "Ash Drake": S("dino_velociraptor", 0.8, { recolor: { LightBrown: 0x991b1b, Brown: 0x450a0a } }),
-    "Cinder Imp": S("cute_demon", 0.7, { glow: [0x9a3412, 0.2] })
+    "Cinder Imp": S("cute_demon", 0.7, { glow: [0x9a3412, 0.2] }),
+    // Phase 7: Mythic zones
+    "Sunpetal Fox": S("animal_fox", 0.9, { desat: 0.4, tint: 0xffd27a, glow: [0xb45309, 0.2] }),
+    "Gilded Owl": S("cute_penguin", 0.75, { desat: 0.7, tint: 0xffd966, glow: [0xca8a04, 0.2] }),
+    "Bloomheart Bear": S("cute_panda", 0.95, { desat: 0.5, tint: 0xffb3d1 }),
+    "Dawnwing Moth": S("blob_bee", 0.7, { recolor: { Main: 0xfbcfe8, Main_2: 0x16a34a, Wings: 0xfef9c3 }, float: 0.35 }),
+    "Eldertree Ancient": S("cute_tree", 1.15, { desat: 0.4, tint: 0xffe08a, glow: [0xca8a04, 0.3] }),
+    "Quasar Lynx": S("animal_shibainu", 0.85, { recolor: { Main: 0x1e1b4b, Main_Light: 0x67e8f9 }, glow: [0x0891b2, 0.2] }),
+    "Gravity Slime": S("blob_horned", 0.8, { recolor: { Main: 0x2e1065, Main_Dark: 0x0f0524, Horns: 0xc084fc }, glow: [0x7c3aed, 0.25] }),
+    "Nova Moth": S("blob_bee", 0.7, { recolor: { Main: 0xfff7ed, Main_2: 0xfb923c, Wings: 0xfde68a }, glow: [0xf97316, 0.25], float: 0.4 }),
+    "Void Sovereign": S("cute_cthulhu", 1.15, { desat: 0.9, tint: 0x8b5cf6, glow: [0x4c1d95, 0.4], float: 0.5 }),
+    "Radiant Seraph": S("cute_bat", 0.85, { desat: 0.9, tint: 0xfffbeb, glow: [0xfacc15, 0.4], float: 0.5 }),
+    "Templar Golem": S("mech_panda", 1.0, { desat: 0.8, tint: 0xe5c07b, glow: [0x854d0e, 0.2] }),
+    "Oathsworn Hound": S("animal_husky", 0.9, { desat: 0.6, tint: 0xfff1c1, glow: [0xca8a04, 0.15] }),
+    "Ageless King": S("space_large", 1.2, { desat: 0.85, tint: 0xffd56b, glow: [0xb45309, 0.35] })
   };
 
   // Unknown or custom species still get a sensible model from their name.

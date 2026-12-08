@@ -414,6 +414,9 @@ function normalizeAccount(acc) {
     if (!c.zones || typeof c.zones !== "object") c.zones = {};
     if (!Array.isArray(c.zones.discovered)) c.zones.discovered = Object.values(c.zones.discovered || {});
     ["guardians", "guardianToday", "chests"].forEach(k => { if (!c.zones[k] || typeof c.zones[k] !== "object") c.zones[k] = {}; });
+    // Phase 7: Mythic Spire progress (spire.js re-fills the rest).
+    if (!c.spire || typeof c.spire !== "object") c.spire = { floor: 0 };
+    if (!Array.isArray(c.spire.titles)) c.spire.titles = Object.values(c.spire.titles || {});
     if (!GAME_DATA.characterClasses[c.charClass]) c.charClass = "Beastmaster";
     if (!c.appearance) c.appearance = defaultAppearance(c.charClass);
     if (acc.pets.length && !acc.pets.some(p => p.uid === c.activePetUid)) c.activePetUid = acc.pets[0].uid;
@@ -570,7 +573,7 @@ function renderHUD() {
   document.getElementById("hud-char-name").textContent = char.name;
   const zone = window.Zones ? Zones.current(char) : null;
   document.getElementById("hud-char-meta").textContent =
-    `Lvl ${char.level} • ${char.charClass} • ${zone ? `${zone.icon} ${zone.name}` : GAME_DATA.themes[char.theme].name.split(" (")[0]}`;
+    `Lvl ${char.level} • ${char.charClass}${window.Spire && Spire.titleText(char) ? ` • ${Spire.titleText(char)}` : ""} • ${zone ? `${zone.icon} ${zone.name}` : GAME_DATA.themes[char.theme].name.split(" (")[0]}`;
   document.getElementById("hud-coins").textContent = acc.coins;
   const totalUsd = (acc.allowanceUsd || 0) + (acc.bonusAllowanceUsd || 0);
   document.getElementById("hud-allowance").textContent = totalUsd.toFixed(2);

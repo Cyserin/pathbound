@@ -30,6 +30,7 @@ let terrainBump = 1;         // interior hill strength
 let zoneMarkers = [];        // minimap markers { kind, x, z, icon, ... }
 let zonePortals = [];        // portal groups (for lock refresh)
 let zoneGuardian = null;     // { group, mesh, zone }
+let zoneSpireGate = null;    // Phase 7: Mythic Spire gate group (tier-5 zones)
 let hemiLightRef = null, sunLightRef = null;
 let particleSystem = null;   // { points, mode, speeds }
 let minimapFrame = 0;
@@ -420,6 +421,7 @@ function buildThemeWorld() {
   zoneMarkers = [];
   zonePortals = [];
   zoneGuardian = null;
+  zoneSpireGate = null;
   activeWildCreature = null;
   flatPads = [];
   trailSegments = [];
@@ -890,6 +892,72 @@ function setChestOpenVisual(group, open) {
 }
 
 // ---------- GUARDIAN BOSS ----------
+// ---------- MYTHIC SPIRE GATE (Phase 7) ----------
+// A tall glowing tower with a swirl doorway. Sealed (grey, dim) until the zone's
+// Guardian is beaten; then it glows and opens the Spire menu.
+function createSpireGate(x, z, zone) {
+  const group = new THREE.Group();
+  const accent = zone.path === "starlight" ? 0xc084fc : zone.path === "citadel" ? 0xfacc15 : 0xfde047;
+  const stone = stdMat(zone.path === "starlight" ? 0x312e81 : 0x57534e, { roughness: 0.8 });
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(2.6, 2.9, 0.4, 8), stone);
+  base.position.y = 0.2; base.receiveShadow = true; group.add(base);
+  // Tapering tower in stacked tiers.
+  [[1.5, 1.8, 2.4, 1.6], [1.15, 1.45, 2.0, 3.8], [0.8, 1.1, 1.8, 5.7], [0.45, 0.75, 1.4, 7.3]].forEach(([rt, rb, h, y]) => {
+    const tier = new THREE.Mesh(new THREE.CylinderGeometry(rt, rb, h, 8), stone);
+    tier.position.y = y; tier.castShadow = true; group.add(tier);
+  });
+  const glowMat = new THREE.MeshStandardMaterial({ color: accent, emissive: accent, emissiveIntensity: 0.9, roughness: 0.3 });
+  const rings = [];
+  [2.85, 4.85, 6.65].forEach((y, i) => {
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(1.55 - i * 0.35, 0.07, 6, 28), glowMat);
+    ring.rotation.x = Math.PI / 2; ring.position.y = y; group.add(ring); rings.push(ring);
+  });
+  const gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.55, 0), glowMat);
+  gem.position.y = 8.7; group.add(gem);
+  // Doorway swirl facing the zone center.
+  const swirlMat = new THREE.MeshBasicMaterial({ color: accent, transparent: true, opacity: 0.8, side: THREE.DoubleSide });
+  const swirl = new THREE.Mesh(new THREE.CircleGeometry(0.75, 28), swirlMat);
+  swirl.scale.set(1, 1.5, 1); swirl.position.set(0, 1.45, 2.02); group.add(swirl);
+  // Stone door frame around the swirl.
+  [-0.95, 0.95].forEach(px => {
+    const post = new THREE.Mesh(new THREE.BoxGeometry(0.28, 2.6, 0.4), stone);
+    post.position.set(px, 1.3, 1.95); post.castShadow = true; group.add(post);
+  });
+  const lintel = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.32, 0.45), stone);
+  lintel.position.set(0, 2.7, 1.95); group.add(lintel);
+  const sign = createSignBoardSprite("🗼 Mythic Spire", "#2e1065", "#c084fc", "#f5f3ff");
+  sign.position.set(0, 10.0, 0); sign.scale.set(3.6, 1.0, 1);
+  group.add(sign);
+  group.position.set(x, 0, z);
+  group.rotation.y = Math.atan2(-x, -z);
+  group.userData = { type: "spire", zone, label: "Mythic Spire", glowMat, swirlMat, sign };
+  propsGroup.add(group);
+  interactiveObjects.push(group);
+  addCollider(x, z, 1.9);
+  animatedProps.push({ type: "spire", gem, baseY: 8.7, rings, swirl });
+  zoneMarkers.push({ kind: "spire", x, z, icon: "🗼" });
+  zoneSpireGate = group;
+  refreshSpireGateState();
+  return group;
+}
+function refreshSpireGateState() {
+  if (!zoneSpireGate || !window.Spire) return;
+  const d = zoneSpireGate.userData;
+  const open = Spire.unlocked(getActiveAccount(), getActiveChar(), d.zone);
+  const accent = d.zone.path === "starlight" ? 0xc084fc : d.zone.path === "citadel" ? 0xfacc15 : 0xfde047;
+  d.glowMat.color.setHex(open ? accent : 0x64748b);
+  d.glowMat.emissive.setHex(open ? accent : 0x1e293b);
+  d.swirlMat.color.setHex(open ? accent : 0x475569);
+  d.swirlMat.opacity = open ? 0.8 : 0.4;
+  const fresh = createSignBoardSprite(open ? `🗼 Mythic Spire • Floor ${Spire.nextFloor(getActiveChar())}` : "🔒 Mythic Spire", open ? "#2e1065" : "#3f1d1d", open ? "#c084fc" : "#f87171", "#f5f3ff");
+  d.sign.material.map.dispose();
+  d.sign.material.map = fresh.material.map;
+  d.sign.material.needsUpdate = true;
+  const m = zoneMarkers.find(mk => mk.kind === "spire");
+  if (m) m.dim = !open;
+}
+window.refreshSpireGate = refreshSpireGateState;
+
 function createGuardianArena(x, z, zone) {
   const g = zone.guardian;
   const arenaGroup = new THREE.Group();
@@ -1002,6 +1070,16 @@ function placeZoneFeatures(zone, isHub) {
     createGuardianArena(arena.x, arena.z, zone);
     reserve(arena.x, arena.z, 6);
     addFlatPad(arena.x, arena.z, 5);
+  }
+
+  // Phase 7: Mythic Spire gate, off to the side of the Guardian.
+  if (zone.spire) {
+    const side = arena && arena.x > 0 ? -1 : 1;
+    const p = ang(side * 78, R * 0.55);
+    createTrail([[0, 0], [p.x * 0.5, p.z * 0.5 + 1.5], [p.x * 0.82, p.z * 0.82]], 1.8, trailColorFor(zone));
+    createSpireGate(p.x, p.z, zone);
+    reserve(p.x, p.z, 5);
+    addFlatPad(p.x, p.z, 4);
   }
 
   // Chests: one along the way, one hidden near the edge.
@@ -2281,6 +2359,11 @@ function updateAnimatedProps() {
       item.blades.forEach((b, idx) => { b.rotation.z = wind + Math.sin(idx) * 0.12; });
     } else if (item.type === "egg" && item.mesh) {
       item.mesh.rotation.z = Math.sin(worldClock * 3) * 0.08;
+    } else if (item.type === "spire") {
+      item.gem.position.y = item.baseY + Math.sin(worldClock * 1.5) * 0.25;
+      item.gem.rotation.y += 0.025;
+      item.rings.forEach((r, i) => { r.rotation.z += (i % 2 ? -0.02 : 0.02); });
+      item.swirl.rotation.z += 0.04;
     } else if (item.type === "portal") {
       item.mesh.rotation.z += 0.03;
       item.ring.rotation.z -= 0.015;
@@ -2358,8 +2441,9 @@ function spawnWildCreature(template, cx, cz, radius, levelRange) {
   const a = Math.random() * Math.PI * 2, r = Math.random() * radius;
   mesh.position.set(cx + Math.cos(a) * r, 0, cz + Math.sin(a) * r);
   propsGroup.add(mesh);
+  const endless = Boolean(currentZone && currentZone.endless);
   const creature = {
-    mesh, limbs, template, home: { x: cx, z: cz }, radius, levelRange, elite,
+    mesh, limbs, template, home: { x: cx, z: cz }, radius, levelRange, elite, endless,
     target: null, waitUntil: Date.now() + Math.random() * 3000, alive: true, phase: Math.random() * 10
   };
   mesh.userData = { type: "wild", creature, label: `${elite ? "⭐ Elite " : ""}${template.species}` };
@@ -2424,8 +2508,8 @@ function wildLevelFor(creature) {
   if (creature.levelKey === key && creature.level) return creature.level;
   const B = window.Balance;
   let lvl;
-  if (creature.elite && B) lvl = B.eliteLevel(creature.levelRange);
-  else if (B) lvl = B.wildLevel(creature.levelRange, petLevel);
+  if (creature.elite && B) lvl = B.eliteLevel(creature.levelRange, petLevel, creature.endless);
+  else if (B) lvl = B.wildLevel(creature.levelRange, petLevel, creature.endless);
   else if (creature.levelRange) { const [lo, hi] = creature.levelRange; lvl = lo + Math.floor(Math.random() * (hi - lo + 1)); }
   else lvl = Math.max(1, petLevel + Math.floor(Math.random() * 3) - 1);
   creature.level = lvl;
@@ -2476,6 +2560,12 @@ function openChestObject(obj) {
 
 window.onWildBattleEnded = function (outcome) {
   battleCooldownUntil = Date.now() + 2500;
+  if (window.Spire && Spire.isPending()) {
+    Spire.onBattleEnded(outcome);
+    refreshSpireGateState();
+    if (playerHero && outcome !== "fled") playerHero.play(outcome === "lost" ? "hit" : "cheer");
+    return;
+  }
   const c = activeWildCreature;
   activeWildCreature = null;
   const guardianZone = activeGuardianZone;
@@ -2485,6 +2575,7 @@ window.onWildBattleEnded = function (outcome) {
     if (acc && char) Zones.onGuardianDefeated(acc, char, guardianZone);
     refreshGuardianState();
     refreshPortalStates();
+    refreshSpireGateState();
   }
   if (c && (outcome === "won" || outcome === "captured")) {
     c.alive = false;
@@ -2563,7 +2654,7 @@ function checkInteractions() {
   let best = null, bestDist = Infinity;
   for (const obj of interactiveObjects) {
     const data = obj.userData || {};
-    const range = data.type === "npc" ? 2.8 : data.type === "wild" ? 2.4 : data.type === "portal" ? 3.2 : data.type === "guardian" ? 4.2 : 2.6;
+    const range = data.type === "npc" ? 2.8 : data.type === "wild" ? 2.4 : data.type === "portal" ? 3.2 : data.type === "guardian" ? 4.2 : data.type === "spire" ? 3.6 : 2.6;
     const dist = Math.hypot(playerMesh.position.x - obj.position.x, playerMesh.position.z - obj.position.z);
     if (dist < range && dist < bestDist) {
       if (data.type === "resource" && data.nextAvailableAt && now < data.nextAvailableAt) continue;
@@ -2585,9 +2676,16 @@ function checkInteractions() {
       }
     } else if (data.type === "portal") {
       const t = Zones.ZONES[data.to];
-      prompt = data.locked ? `🔒 ${t.name} — ${data.lockReason}` : `${key} Travel to ${t.icon} ${t.name} (Lvl ${t.levels[0]}–${t.levels[1]})`;
+      prompt = data.locked ? `🔒 ${t.name} — ${data.lockReason}` : `${key} Travel to ${t.icon} ${t.name} (${Zones.rangeText(t)})`;
     } else if (data.type === "waystone") {
       prompt = `${key} Waystone — open World Map`;
+    } else if (data.type === "spire") {
+      const acc = getActiveAccount(), char = getActiveChar();
+      if (!window.Spire || !Spire.unlocked(acc, char, data.zone)) prompt = `🔒 Mythic Spire — defeat ${data.zone.guardian.species} to open it`;
+      else {
+        const k = Spire.keysLeft(char);
+        prompt = `${key} Mythic Spire — Floor ${Spire.nextFloor(char)} • 🗝️ ${k} key${k === 1 ? "" : "s"}`;
+      }
     } else if (data.type === "chest") {
       prompt = data.ready ? `${key} Open ${data.label}` : `${data.label} (opened — refills tomorrow)`;
     } else if (data.type === "guardian") {
@@ -2628,6 +2726,13 @@ function checkInteractions() {
       if (window.onModalOpened) window.onModalOpened("modal-map");
     } else if (data.type === "chest") {
       openChestObject(best);
+    } else if (data.type === "spire") {
+      clearMovementInputs();
+      if (window.Spire) {
+        const acc = getActiveAccount(), char = getActiveChar();
+        if (Spire.unlocked(acc, char, data.zone)) { facePlayerToward(best.position); Spire.open(); }
+        else showPathboundToast("🔒 Spire Gate sealed", `Defeat 👑 ${data.zone.guardian.species} to open the Mythic Spire.`, "#f87171");
+      }
     } else if (data.type === "guardian") {
       if (getActivePet() && now >= battleCooldownUntil && typeof window.startWildBattle === "function") {
         clearMovementInputs();

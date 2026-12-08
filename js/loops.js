@@ -254,6 +254,12 @@
     if (charOf(acc)) grantCharXp(acc, char, reward.xp * streakMult, reward.title);
     grantPetXp(acc, pet, reward.xp * streakMult, reward.title);
 
+    // Phase 7: each approved chore gives a bonus Mythic Spire key (max +3 a day).
+    if (window.Spire && Spire.addChoreKey(acc)) {
+      const c = charOf(acc), sz = c && Spire.zoneFor(c);
+      if (sz && Spire.unlocked(acc, c, sz)) notify(acc, "🗝️ +1 Spire Key!", "Your chore earned a bonus key for the Mythic Spire.", "#c084fc");
+    }
+
     if (acc.totalChoresDone % 3 === 0) {
       notify(acc, "🎁 3-Chore Milestone Chest!", "Rolling bonus loot rewards!", "#f472b6");
       rollLoot(acc, "3-Chore Milestone Chest", 2);

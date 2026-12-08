@@ -15,27 +15,38 @@
   const BOSS = { hp: 2.0, atk: 0.9, grow: 0.025, enrage: 1.2 };
   const ELITE = { chance: 0.1, hp: 1.5, atk: 1.1, levelsOver: [1, 2], reward: 1.5, minTier: 1 };
   const GUARDIAN_REMATCH_MAX = 6;
+  // Phase 7: Mythic Spire — an endless ladder in each Path's Mythic (tier-5) zone.
+  // Floor N is Lvl BASE_LEVEL + N. Every WARDEN_EVERY-th floor is a Warden (an old
+  // Guardian with Guardian stats); other floors are Champions (Elite stats).
+  const SPIRE = { baseLevel: 20, wardenEvery: 5, wardenBonusLevel: 1, dailyKeys: 3, choreKeysMax: 3, milestoneEvery: 5 };
 
   // ---------- LEVELS ----------
   function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
 
   // Zone-bounded: pet level ±1, clamped into the zone's [lo, hi].
-  function wildLevel(range, petLevel) {
-    const lo = range ? range[0] : 1, hi = range ? range[1] : Math.max(1, petLevel + 1);
+  // endless (Mythic zones): no ceiling — wilds keep up with your pet forever.
+  function wildLevel(range, petLevel, endless = false) {
+    const lo = range ? range[0] : 1;
+    let hi = range ? range[1] : Math.max(1, petLevel + 1);
+    if (endless) hi = Math.max(hi, (petLevel || 1) + 1);
     const roll = (petLevel || 1) + Math.floor(Math.random() * 3) - 1;
     return clamp(roll, lo, hi);
   }
-  function eliteLevel(range) {
-    const hi = range ? range[1] : 1;
+  function eliteLevel(range, petLevel = 0, endless = false) {
+    let hi = range ? range[1] : 1;
+    if (endless) hi = Math.max(hi, petLevel || 0);
     const [a, b] = ELITE.levelsOver;
     return hi + a + Math.floor(Math.random() * (b - a + 1));
   }
   // First win is at the Guardian's own level; rematches follow your pet up (max +6).
+  // Mythic Guardians (g.endless) have no cap.
   function guardianLevel(g, beatenBefore, petLevel) {
     if (!g) return 1;
     if (!beatenBefore) return g.level;
-    return clamp(petLevel || 1, g.level, g.level + GUARDIAN_REMATCH_MAX);
+    return clamp(petLevel || 1, g.level, g.endless ? Infinity : g.level + GUARDIAN_REMATCH_MAX);
   }
+  function spireIsWarden(floor) { return floor > 0 && floor % SPIRE.wardenEvery === 0; }
+  function spireLevel(floor) { return SPIRE.baseLevel + floor + (spireIsWarden(floor) ? SPIRE.wardenBonusLevel : 0); }
 
   // ---------- ENEMY STATS ----------
   // base = petStatsForLevel(role, level); fx = species trait effects.
@@ -77,7 +88,7 @@
   }
 
   window.Balance = {
-    WILD, BOSS, ELITE, GUARDIAN_REMATCH_MAX,
-    wildLevel, eliteLevel, guardianLevel, enemyStats, rewardMult, coinMult, con, conHtml
+    WILD, BOSS, ELITE, GUARDIAN_REMATCH_MAX, SPIRE,
+    wildLevel, eliteLevel, guardianLevel, spireIsWarden, spireLevel, enemyStats, rewardMult, coinMult, con, conHtml
   };
 })();
