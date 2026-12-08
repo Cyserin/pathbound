@@ -276,6 +276,8 @@ const HeroModels = (() => {
       this._swingTime = Math.random() * 10;
       this._lastPos = null;
       this._swingLag = 0;
+      this.riding = false;     // Phase 13: sitting on a mount
+      this.seatY = 0;
       this.loadPromise = this._load();
     }
 
@@ -289,7 +291,7 @@ const HeroModels = (() => {
       const [gltf, faceGltf] = await Promise.all([load(app.look), this._faceSource(app).catch(() => null)]);
       const model = THREE.SkeletonUtils.clone(gltf.scene);
       model.scale.setScalar(HERO_SCALE);
-      model.position.y = 0;
+      model.position.y = this.riding ? this.seatY : 0;
       this.model = model;
       this.faceMesh = null;
       this.hair = null;
@@ -316,8 +318,18 @@ const HeroModels = (() => {
       });
       this._apply(faceGltf);
       this.ready = true;
-      this._fadeTo("idle", 0);
+      this._fadeTo(this.riding ? "sit" : "idle", 0);
       return this;
+    }
+
+    // Phase 13: sit on a mount (seatY lifts the body onto its back) or stand up again.
+    setRiding(on, seatY = 0) {
+      this.riding = Boolean(on);
+      this.seatY = on ? seatY : 0;
+      if (this.model) this.model.position.y = this.seatY;
+      if (!this.ready) return;
+      if (this.oneShot) { this.oneShot = null; }
+      this._fadeTo(on ? "sit" : (this._locoKey || "idle"), 0.18);
     }
 
     // Outfit visibility, tint, face, hair color and extra hair pieces.
@@ -434,6 +446,7 @@ const HeroModels = (() => {
     // speed01: 0 = standing, ~0.5 = walking, 1 = running
     setLocomotion(speed01, backwards = false) {
       if (!this.ready) return;
+      if (this.riding) { this._locoKey = "idle"; if (!this.oneShot) this._fadeTo("sit", 0.2); return; }
       let key = "idle";
       if (backwards && speed01 > 0.08) key = "back";
       else if (speed01 > 0.62) key = "run";

@@ -265,12 +265,14 @@
   // Called once the zone is fully built.
   function onZoneBuilt(zone, placed) {
     const char = getActiveChar();
-    if (!char || !zone || zone.tutorial || !char.zones) { cur = null; hidePill(); return; }
+    if (!char || !zone || zone.tutorial || !char.zones) { cur = null; hidePill(); if (window.Explore) window.Explore.arriveAt = null; return; }
     const z = ensure(char);
     const g = grid(zone);
     const bits = decode(z.explored[zone.id], g.N);
     cur = { zone, char, g, bits, count: countRevealed(g, bits), dirty: false, lastSave: Date.now(), spots: placed || [], region: null };
     updatePill();
+    const want = window.Explore && window.Explore.arriveAt;
+    if (want) { window.Explore.arriveAt = null; arriveAtCamp(want); }
   }
 
   // ---------- SET PIECES ----------
@@ -559,13 +561,24 @@
     const fade = el("zone-fade");
     if (fade) fade.classList.add("on");
     setTimeout(() => {
-      playerMesh.position.set(tx, heightAt(tx, tz), tz);
-      const yaw = Math.atan2(-tx, -tz);
-      playerYaw = yaw; cameraYaw = yaw; playerMesh.rotation.y = yaw;
-      if (petGroup) petGroup.position.set(tx - Math.sin(yaw) * 1.4, heightAt(tx, tz), tz - Math.cos(yaw) * 1.4);
-      if (window.setBattleCooldown) window.setBattleCooldown(2500);
+      placePlayer(tx, tz);
       if (fade) fade.classList.remove("on");
     }, 380);
+  }
+  function placePlayer(tx, tz) {
+    playerMesh.position.set(tx, heightAt(tx, tz), tz);
+    const yaw = Math.atan2(-tx, -tz);
+    playerYaw = yaw; cameraYaw = yaw; playerMesh.rotation.y = yaw;
+    if (petGroup) petGroup.position.set(tx - Math.sin(yaw) * 1.4, heightAt(tx, tz), tz - Math.cos(yaw) * 1.4);
+    if (window.setBattleCooldown) window.setBattleCooldown(2500);
+  }
+  // Phase 13: arriving in another zone at one of its camps (World Map → 🔥 camp button).
+  function arriveAtCamp(spotId) {
+    const s = cur && cur.spots.find(q => q.id === spotId && q.found);
+    if (!s || !playerMesh) return false;
+    const d = Math.hypot(s.x, s.z) || 1;
+    placePlayer(s.x - (s.x / d) * 4.5, s.z - (s.z / d) * 4.5);
+    return true;
   }
 
   // ---------- HUD PILL ----------
@@ -619,7 +632,7 @@
         <div class="zm-next">${next ? `Next reward at ${next}%` : "🗺️ Fully explored — nice work, explorer!"}</div>
         <div class="zm-spot"><span>✨ <b>Waystone</b></span><button class="btn-small" onclick="Explore.warp('waystone')">✨ Go</button></div>
         ${chips}
-        <div class="zm-hint">Walk into the dark parts of the map to explore. 🔥 Camps you find become fast-travel points.</div>
+        <div class="zm-hint">Walk into the dark parts of the map to explore. 🔥 Camps you find become fast-travel points — even from other zones (see the zone cards below).</div>
       </div>
     </div>`;
   }
@@ -687,7 +700,8 @@
 
   window.Explore = {
     SPOTS, spotsFor, ensure, statsFor, placeSpots, onZoneBuilt, beforeRebuild, tick, flush,
-    promptFor, interact, warp, drawFog, minimapMarkers, zoneMapHtml, drawZoneMap, gmRevealZone,
-    current: () => cur
+    promptFor, interact, warp, arriveAtCamp, drawFog, minimapMarkers, zoneMapHtml, drawZoneMap, gmRevealZone,
+    current: () => cur,
+    arriveAt: null
   };
 })();

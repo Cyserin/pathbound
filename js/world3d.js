@@ -520,6 +520,7 @@ function buildThemeWorld() {
   terrainGroup.add(propsGroup);
   scene.add(terrainGroup);
   if (window.Explore) Explore.onZoneBuilt(zone, placedSpots);
+  if (window.Travel) Travel.onZoneBuilt(zone);
   cullFrame = 0;
   cullDistantProps(true);
 }
@@ -2354,7 +2355,7 @@ function requestJump() {
   if (Date.now() < actionLockUntil) return;
   playerVelY = 6.2;
   playerOnGround = false;
-  if (playerHero) playerHero.play("jump");
+  if (playerHero && !(window.Travel && Travel.isRiding())) playerHero.play("jump");
 }
 
 function getPlayerSpeedMultiplier() {
@@ -2393,9 +2394,12 @@ function updatePlayer(dt) {
     }
   }
   const inputMag = Math.min(1, Math.hypot(ix, iz));
-  const walking = keysPressed["shift"] || (analog < 0.55);
-  const runSpeed = 5.4 * getPlayerSpeedMultiplier();
-  const targetSpeed = inputMag > 0 ? (walking ? 2.2 : runSpeed) * (analog < 1 ? Math.max(0.45, analog) : 1) : 0;
+  const walking = analog < 0.55;
+  // Phase 13: sprint (Shift / 🏃, uses Stamina) and mounts (R / 🐎).
+  const riding = Boolean(window.Travel && Travel.isRiding());
+  const travelMult = window.Travel ? Travel.speedMult(dt, inputMag > 0 && !walking) : 1;
+  const runSpeed = 5.4 * getPlayerSpeedMultiplier() * travelMult;
+  const targetSpeed = inputMag > 0 ? (walking ? 2.2 * (riding ? Travel.RIDE_MULT : 1) : runSpeed) * (analog < 1 ? Math.max(0.45, analog) : 1) : 0;
   moveSpeedCurrent += (targetSpeed - moveSpeedCurrent) * Math.min(1, dt * 10);
   if (moveSpeedCurrent < 0.02) moveSpeedCurrent = 0;
 
@@ -2435,13 +2439,15 @@ function updatePlayer(dt) {
   }
 
   if (playerHero) playerHero.setLocomotion(moveSpeedCurrent / 5.4);
+  if (window.Travel) Travel.tick(dt, moveSpeedCurrent);
 
   // Pet follows
   const fwdX = Math.sin(playerYaw), fwdZ = Math.cos(playerYaw);
   const leftX = -Math.cos(playerYaw), leftZ = Math.sin(playerYaw);
-  const desiredPetX = playerMesh.position.x - fwdX * 1.45 + leftX * 0.75;
-  const desiredPetZ = playerMesh.position.z - fwdZ * 1.45 + leftZ * 0.75;
-  const follow = Math.min(1, dt * 4.5);
+  const petBack = window.Travel ? Travel.petBack() : 1.45;
+  const desiredPetX = playerMesh.position.x - fwdX * petBack + leftX * 0.75;
+  const desiredPetZ = playerMesh.position.z - fwdZ * petBack + leftZ * 0.75;
+  const follow = Math.min(1, dt * (riding ? 6 : 4.5));
   if (petGroup) {
     const prevX = petGroup.position.x, prevZ = petGroup.position.z;
     petGroup.position.x += (desiredPetX - prevX) * follow;
@@ -2857,6 +2863,8 @@ function checkInteractions() {
     keysPressed["f"] = false; keysPressed["e"] = false;
     window.triggeredInteract = false;
     const data = best.userData;
+    // Phase 13: hop off the mount for anything hands-on (travel, maps and camps keep you riding).
+    if (window.Travel && Travel.isRiding() && !["portal", "waystone", "camp", "shrine", "bounty"].includes(data.type)) Travel.dismount();
     if (data.type === "resource") gatherResourceNode(best);
     else if (data.type === "wild") {
       if (getActivePet() && now >= battleCooldownUntil && typeof window.startWildBattle === "function") {

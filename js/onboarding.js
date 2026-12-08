@@ -4,7 +4,7 @@
 
 window.Onboarding = (() => {
   const STEPS = [
-    { id: "walk", title: "Walk over to Elder Wren", hint: "Use W A S D (or the joystick on a tablet). Hold Shift to walk slowly." },
+    { id: "walk", title: "Walk over to Elder Wren", hint: "Use W A S D (or the joystick on a tablet). Hold Shift to sprint." },
     { id: "talk", title: "Talk to Elder Wren", hint: "Stand close and press F (or tap the ! button)." },
     { id: "camera", title: "Look around", hint: "Drag on the screen to spin the camera. Scroll or 🔍 to zoom." },
     { id: "gather", title: "Gather a Sun Crystal", hint: "Find the glowing yellow crystal, stand next to it, and press F." },

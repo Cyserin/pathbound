@@ -487,6 +487,7 @@
             <div class="mz-line">🧰 Chests today: ${chestsOpen}/${totalChests} opened${totalChests > 1 ? " (one is hidden!)" : ""}</div>
             ${window.Explore && (found || here) ? (st => `<div class="mz-line">🧭 Explored ${st.pct}%${st.total ? ` • 📍 Places found ${st.found}/${st.total}` : ""}</div>`)(Explore.statsFor(char, zone)) : ""}
             ${lvlWarn}
+            ${!here && info.ok && found && window.Travel ? (h => h ? `<div class="mz-camps"><small>🔥 Camp travel:</small> ${h}</div>` : "")(Travel.mapCampsHtml(char, zone)) : ""}
           </div>
           <div class="mz-act">${btn}</div>
         </div>`;

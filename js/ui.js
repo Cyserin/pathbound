@@ -432,7 +432,8 @@ function renderShop() {
       </div>`;
   }).join("");
 
-  list.innerHTML = `<h3 style="grid-column:1/-1;">👕 Wardrobe</h3>${wardrobe}<h3 style="grid-column:1/-1;margin-top:8px;">⚔️ Gear Sets</h3>` + GAME_DATA.gearSets.map(set => {
+  const mounts = window.Travel ? Travel.shopHtml(acc, char) : "";
+  list.innerHTML = `${mounts}<h3 style="grid-column:1/-1;margin-top:8px;">👕 Wardrobe</h3>${wardrobe}<h3 style="grid-column:1/-1;margin-top:8px;">⚔️ Gear Sets</h3>` + GAME_DATA.gearSets.map(set => {
     const ownedPieces = (char.equippedSets && char.equippedSets[set.id]) || 0;
     return `
       <div class="item-card">

@@ -717,3 +717,22 @@ body.playtest #hud-char-name::after { content: " 🧪"; }
 .create-who-card span { font-size: 2rem; }
 .create-who-card.selected { border-color: var(--accent); box-shadow: 0 0 0 2px rgba(244,185,66,0.35), 0 0 14px rgba(244,185,66,0.35); }
 .subtitle.hidden { display: none; }
+
+/* ---------- Phase 13: sprint, mounts, camp travel ---------- */
+.touch-circle.sprint { background: rgba(15, 23, 42, 0.72); border-color: #38bdf8; font-size: 1.5rem; }
+.touch-circle.sprint.on { background: #0ea5e9; border-color: #e0f2fe; box-shadow: 0 0 14px #38bdf8; }
+.touch-circle.mount { background: rgba(15, 23, 42, 0.72); border-color: #facc15; font-size: 1.5rem; }
+.touch-circle.mount.on { background: rgba(250, 204, 21, 0.85); color: #111; }
+.stamina-bar { position: fixed; left: 50%; bottom: 112px; transform: translateX(-50%); width: 170px; height: 12px; z-index: 16;
+  background: rgba(2, 6, 23, 0.7); border: 2px solid rgba(255,255,255,0.55); border-radius: 8px; pointer-events: none; }
+.stamina-bar > div { height: 100%; width: 100%; border-radius: 5px; background: linear-gradient(90deg, #22d3ee, #4ade80); transition: width 0.08s linear; }
+.stamina-bar > span { position: absolute; left: -26px; top: -6px; font-size: 16px; }
+.stamina-bar.winded > div { background: linear-gradient(90deg, #f97316, #facc15); }
+body.no-hud .stamina-bar { display: none !important; }
+.mount-card .mount-pic { height: 84px; display: flex; align-items: center; justify-content: center; font-size: 2.4rem; }
+.mount-card .mount-pic .creature-art, .mount-card .mount-pic img { height: 84px; width: auto; }
+.mount-card.picked { border-color: #facc15; box-shadow: 0 0 12px rgba(250, 204, 21, 0.35); }
+.mount-card .btn-action { margin-top: 8px; }
+.mount-note { margin: 0 0 4px; color: #cbd5e1; font-size: 0.9rem; }
+.mz-camps { margin-top: 6px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.mz-camps .camp-go { font-size: 0.8rem; }
