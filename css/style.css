@@ -392,3 +392,4 @@ body.no-hud .quest-tracker { display: none !important; }
   .hud-right .nav-btn { padding: 6px 8px; font-size: 0.75rem; }
   #pb-companion-panel { transform: scale(0.85); transform-origin: top left; }
 }
+.creator-note { display: block; width: 100%; opacity: 0.65; margin-top: 4px; }

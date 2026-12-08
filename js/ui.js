@@ -374,10 +374,26 @@ window.submitCustomQuest = function(questId) {
 
 // 4. GEAR SET SHOP (PET COINS ONLY)
 function renderShop() {
+  const acc = getActiveAccount();
   const char = getActiveChar();
   const list = document.getElementById("shop-items-list");
+  const owned = getOwnedLooks(acc, char.charClass);
+  const price = Math.round(GAME_DATA.wardrobePrice * (char.charClass === "Merchant" ? 0.9 : 1) * (1 - 0.1 * ((char.talents && char.talents.mc_haggle) || 0)));
 
-  list.innerHTML = GAME_DATA.gearSets.map(set => {
+  const wardrobe = Object.entries(GAME_DATA.looks).map(([id, l]) => {
+    const has = owned.includes(id);
+    return `
+      <div class="item-card">
+        <span style="font-size:2rem;">👕</span>
+        <h3>${l.label} Outfit</h3>
+        <p><small>Cosmetic — wear it with 🎨 Change My Look</small></p>
+        <button class="btn-action" style="margin-top:8px;" ${has ? "disabled" : ""} onclick="buyOutfit('${id}', ${price})">
+          ${has ? "✓ Owned" : `Buy (${price} Coins)`}
+        </button>
+      </div>`;
+  }).join("");
+
+  list.innerHTML = `<h3 style="grid-column:1/-1;">👕 Wardrobe</h3>${wardrobe}<h3 style="grid-column:1/-1;margin-top:8px;">⚔️ Gear Sets</h3>` + GAME_DATA.gearSets.map(set => {
     const ownedPieces = (char.equippedSets && char.equippedSets[set.id]) || 0;
     return `
       <div class="item-card">
@@ -391,6 +407,19 @@ function renderShop() {
     `;
   }).join("");
 }
+
+window.buyOutfit = function(lookId, cost) {
+  const acc = getActiveAccount();
+  if (acc.coins < cost) {
+    showPathboundToast("Not enough Pet Coins", `This outfit costs ${cost} coins.`, "#f87171");
+    return;
+  }
+  acc.coins -= cost;
+  acc.ownedLooks.push(lookId);
+  saveState();
+  renderShop();
+  showPathboundToast("👕 New outfit!", `${GAME_DATA.looks[lookId].label} added. Wear it from 👤 Slots → 🎨 Change My Look.`, "#f472b6");
+};
 
 window.buySetPiece = function(setId, cost) {
   const acc = getActiveAccount();

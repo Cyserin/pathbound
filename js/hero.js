@@ -5,7 +5,9 @@
 const HeroModels = (() => {
   const loader = new THREE.GLTFLoader();
   const cache = {};
-  const TARGET_HEIGHT = 1.9;
+  // All KayKit heroes share one skeleton with feet at y=0, so one fixed scale
+  // keeps every outfit the same size and planted on the ground.
+  const HERO_SCALE = 0.72;
 
   const CLIPS = {
     idle: "Idle", idleUnarmed: "Unarmed_Idle", walk: "Walking_A", run: "Running_A",
@@ -14,7 +16,7 @@ const HeroModels = (() => {
     cast: "Spellcast_Shoot", use: "Use_Item", sit: "Sit_Floor_Idle"
   };
   const BODY_PARTS = ["ArmLeft", "ArmRight", "Body", "Head", "Head_Hooded", "LegLeft", "LegRight"];
-  const TINTED_PARTS = ["Body", "Cape", "LegLeft", "LegRight"];
+  const TINTED_PARTS = ["Body", "Cape", "LegLeft", "LegRight", "Hat", "Helmet"];
 
   function load(look) {
     if (!cache[look]) {
@@ -45,9 +47,10 @@ const HeroModels = (() => {
       // Each hero gets its own material so tinting one doesn't tint everyone.
       if (!obj.userData.ownMaterial) {
         obj.material = obj.material.clone();
+        obj.material.side = THREE.DoubleSide; // no see-through holes inside hoods/capes
         obj.userData.ownMaterial = true;
       }
-      const tinted = TINTED_PARTS.some(p => name.endsWith(`_${p}`)) || lookDef.cape.includes(name);
+      const tinted = TINTED_PARTS.some(p => name.endsWith(`_${p}`)) || lookDef.cape.includes(name) || lookDef.headgear.includes(name);
       obj.material.color.copy(tinted ? tint : new THREE.Color("#ffffff"));
     });
     return gearDef.meshes.length > 0;
@@ -69,11 +72,8 @@ const HeroModels = (() => {
     async _load() {
       const gltf = await load(this.appearance.look);
       const model = THREE.SkeletonUtils.clone(gltf.scene);
-      const box = new THREE.Box3().setFromObject(model);
-      const h = Math.max(0.01, box.max.y - box.min.y);
-      const s = TARGET_HEIGHT / h;
-      model.scale.setScalar(s);
-      model.position.y = -box.min.y * s;
+      model.scale.setScalar(HERO_SCALE);
+      model.position.y = 0;
       this.model = model;
       this.group.add(model);
 

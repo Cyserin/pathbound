@@ -92,7 +92,7 @@ const GAME_DATA = {
   // Trainer classes. Pets do the fighting; your class shapes HOW you adventure.
   characterClasses: {
     Beastmaster: {
-      name: "Beastmaster", icon: "🐾", suggestedLook: "Barbarian",
+      name: "Beastmaster", icon: "🐾", looks: ["Barbarian"],
       desc: "Pets hit harder and are easier to capture.",
       perks: ["+15% pet HP & damage", "+10% capture chance"],
       talents: [
@@ -102,7 +102,7 @@ const GAME_DATA = {
       ]
     },
     Ranger: {
-      name: "Ranger", icon: "🏹", suggestedLook: "Rogue_Hooded",
+      name: "Ranger", icon: "🏹", looks: ["Rogue_Hooded", "Rogue"],
       desc: "Fast explorer who finds extra treasure.",
       perks: ["+15% movement speed", "25% chance of bonus loot when gathering"],
       talents: [
@@ -112,7 +112,7 @@ const GAME_DATA = {
       ]
     },
     Artisan: {
-      name: "Artisan", icon: "⛏️", suggestedLook: "Knight",
+      name: "Artisan", icon: "⛏️", looks: ["Knight"],
       desc: "Master gatherer — more coins from every node.",
       perks: ["+50% coins from gathering", "Nodes come back faster"],
       talents: [
@@ -122,7 +122,7 @@ const GAME_DATA = {
       ]
     },
     Merchant: {
-      name: "Merchant", icon: "🪙", suggestedLook: "Mage",
+      name: "Merchant", icon: "🪙", looks: ["Mage"],
       desc: "Earns more Pet Coins and gets shop discounts.",
       perks: ["+25% coins from chores & battles", "-10% shop prices"],
       talents: [
@@ -182,6 +182,8 @@ const GAME_DATA = {
       }
     }
   },
+  // Outfits from other classes can be bought in the Shop's Wardrobe.
+  wardrobePrice: 400,
   outfitTints: ["#ffffff", "#f87171", "#fb923c", "#facc15", "#4ade80", "#38bdf8", "#818cf8", "#f472b6", "#a3a3a3", "#7c5c3b"],
 
   // Paths chosen after the tutorial + 3 approved chores.

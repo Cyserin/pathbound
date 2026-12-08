@@ -1725,7 +1725,7 @@ function buildTutorialMeadow() {
   createRock(-10, 0, 5);
   createRock(10.5, 0, -2);
 
-  createNpc(0, -5, { look: "Mage", headgear: true, cape: true, gear: "staff", tint: "#ffffff" }, "Elder Wren", "elder", 0);
+  createNpc(0, -5, { look: "Mage", headgear: true, cape: true, gear: "staff", tint: "#a3a3a3" }, "Elder Wren", "elder", 0);
   const nest = createHatcheryNest(-6, -8);
   const stone = createPathStone(0, -13);
 

@@ -323,8 +323,15 @@ function createPet(template, ownerId, level = 1) {
 }
 
 function defaultAppearance(charClass) {
-  const look = (GAME_DATA.characterClasses[charClass] || {}).suggestedLook || "Knight";
+  const look = ((GAME_DATA.characterClasses[charClass] || {}).looks || ["Knight"])[0];
   return { look, headgear: true, cape: true, gear: "none", tint: "#ffffff" };
+}
+
+// Outfits a character may wear: their class outfits + anything bought in the Wardrobe.
+function getOwnedLooks(acc, charClass) {
+  if (acc && acc.isGM) return Object.keys(GAME_DATA.looks);
+  const classLooks = (GAME_DATA.characterClasses[charClass] || {}).looks || [];
+  return [...new Set([...classLooks, ...((acc && acc.ownedLooks) || [])])];
 }
 
 function createCharacter(slotIndex, name, theme, charClass, activePetUid, appearance) {
@@ -360,7 +367,7 @@ const ACCOUNT_DEFAULTS = () => ({
   choreStreak: 0, lastChoreDay: null, totalChoresDone: 0, dryLootStreak: 0,
   lootLog: [], seenCreatures: [], customQuests: [],
   dailyChoreDate: null, completedTodayChoreIds: [], approvedHistory: [], payouts: [],
-  notifications: [], appliedEvents: [], paidChoreDays: [], pets: [], characters: [],
+  notifications: [], appliedEvents: [], paidChoreDays: [], ownedLooks: [], pets: [], characters: [],
   onboarding: { stage: "create", step: 0 }
 });
 

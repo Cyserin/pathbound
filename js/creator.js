@@ -45,7 +45,7 @@ const Creator = (() => {
       const changed = draft.charClass !== btn.dataset.class;
       draft.charClass = btn.dataset.class;
       if (changed && mode === "new") {
-        draft.appearance.look = classes[draft.charClass].suggestedLook;
+        draft.appearance.look = classes[draft.charClass].looks[0];
         draft.appearance.gear = "none";
       }
       renderOptions();
@@ -53,8 +53,11 @@ const Creator = (() => {
     }));
 
     const look = GAME_DATA.looks[draft.appearance.look];
-    el("creator-looks").innerHTML = Object.entries(GAME_DATA.looks).map(([id, l]) =>
-      `<button class="chip ${draft.appearance.look === id ? "selected" : ""}" data-look="${id}">${l.label}</button>`).join("");
+    const owned = getOwnedLooks(getActiveAccount(), draft.charClass);
+    if (!owned.includes(draft.appearance.look)) draft.appearance.look = owned[0];
+    el("creator-looks").innerHTML = owned.map(id =>
+      `<button class="chip ${draft.appearance.look === id ? "selected" : ""}" data-look="${id}">${GAME_DATA.looks[id].label}</button>`).join("") +
+      `<small class="creator-note">${mode === "new" ? "Your class outfit. More outfits can be bought in the Shop's Wardrobe!" : "Buy more outfits in the 🏪 Shop → Wardrobe."}</small>`;
     el("creator-looks").querySelectorAll(".chip").forEach(b => b.addEventListener("click", () => {
       draft.appearance.look = b.dataset.look;
       if (!GAME_DATA.looks[draft.appearance.look].gear[draft.appearance.gear]) draft.appearance.gear = "none";
