@@ -117,7 +117,9 @@
   function grantPetXp(acc, pet, amount, reason = "Adventure") {
     if (!pet || amount <= 0) return;
     const bondBonus = pet.bond >= 80 ? 1.2 : 1.0;
-    pet.xp += Math.round(amount * bondBonus);
+    const owner = charOf(acc);
+    const packBonus = owner && owner.talents && owner.talents.bm_pack ? 1.25 : 1.0;
+    pet.xp += Math.round(amount * bondBonus * packBonus);
     let leveled = false;
     while (pet.xp >= petXpToNext(pet.level)) {
       pet.xp -= petXpToNext(pet.level);
@@ -180,7 +182,7 @@
     }
 
     if (drops.length) {
-      const name = charOf(acc).name || acc.displayName;
+      const name = (charOf(acc) || {}).name || acc.displayName;
       window.pushRealmChat("Loot", `${name} earned ${drops.map(d => `${d.icon} ${d.name}`).join(", ")} (${sourceLabel})!`);
     }
     return drops;
@@ -189,7 +191,7 @@
   // ---------- CHORES ----------
   // reward = { title, coins, usd, xp, isBonusQuest }
   function completeChore(acc, reward) {
-    const char = charOf(acc);
+    const char = charOf(acc) || { name: acc.displayName, talents: {} };
     const pet = getAccountActivePet(acc);
     const isBonus = Boolean(reward.isBonusQuest);
 
@@ -220,7 +222,7 @@
       `${usdText}+${reward.coins} Coins, +1 🍖 Treat • ${acc.choreStreak}-day streak (${streakMult}x XP) • 2x loot for 2 hours!`,
       isBonus ? "#38bdf8" : "#4ade80");
 
-    grantCharXp(acc, char, reward.xp * streakMult, reward.title);
+    if (charOf(acc)) grantCharXp(acc, char, reward.xp * streakMult, reward.title);
     grantPetXp(acc, pet, reward.xp * streakMult, reward.title);
 
     if (acc.totalChoresDone % 3 === 0) {
@@ -230,6 +232,9 @@
 
     window.pushRealmChat(isBonus ? "Bonus Quest" : "Chores",
       `${char.name} completed "${reward.title}" (${acc.choreStreak}-day streak)!`);
+    if (acc.onboarding && acc.onboarding.stage === "pathWait" && acc.totalChoresDone >= GAME_DATA.choresToUnlockPath) {
+      notify(acc, "🔮 The Path Stone is glowing!", "You've done 3 chores — go to the Path Stone and choose your Path!", "#a78bfa");
+    }
     syncUiAndSave();
   }
 
@@ -246,8 +251,10 @@
     pet.bond = Math.min(100, pet.bond + 4);
     grantCharXp(acc, char, xp, `Defeated ${enemy.name}`);
     grantPetXp(acc, pet, xp, `Defeated ${enemy.name}`);
-    rollLoot(acc, enemy.name, 1);
+    const jackpot = char.talents.mc_jackpot && Math.random() < 0.15;
+    rollLoot(acc, enemy.name, jackpot ? 2 : 1);
     syncUiAndSave();
+    if (window.Onboarding) Onboarding.refresh();
     return { coins, xp };
   }
 

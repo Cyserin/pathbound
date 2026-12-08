@@ -26,7 +26,7 @@ function renderTalentTrees() {
   const char = getActiveChar();
   const pet = getActivePet();
   const classDef = GAME_DATA.characterClasses[char.charClass] || GAME_DATA.characterClasses.Beastmaster;
-  const roleTalents = GAME_DATA.petRoleTalents[pet.role] || GAME_DATA.petRoleTalents.Melee;
+  const roleTalents = pet ? (GAME_DATA.petRoleTalents[pet.role] || GAME_DATA.petRoleTalents.Melee) : [];
 
   const charPanel = document.getElementById("char-talent-panel");
   charPanel.innerHTML = `
@@ -51,6 +51,10 @@ function renderTalentTrees() {
   `;
 
   const petPanel = document.getElementById("pet-talent-panel");
+  if (!pet) {
+    petPanel.innerHTML = "<h3>Pet Talents</h3><p><small>Hatch your egg to unlock pet talents!</small></p>";
+    return;
+  }
   petPanel.innerHTML = `
     <h3>${pet.name} — ${pet.role} Talents</h3>
     <p><small>Role-specific bonuses for ${pet.name}</small></p>
@@ -148,6 +152,10 @@ function renderPetSanctuary() {
   const list = document.getElementById("pet-sanctuary-list");
   const siblingId = acc.id === "daughter" ? "son" : (acc.id === "son" ? "daughter" : null);
 
+  if (!acc.pets.length) {
+    list.innerHTML = "<p>No pets yet — find the egg in the Hatchery Nest!</p>";
+    return;
+  }
   list.innerHTML = acc.pets.map(p => {
     const isActive = p.uid === char.activePetUid;
     const artHtml = (p.art.includes("/") || p.art.endsWith(".png"))
@@ -192,13 +200,11 @@ window.tradePetToSibling = function(uid, targetId) {
     acc.characters[acc.activeSlotIndex].activePetUid = acc.pets[0].uid;
   }
 
-  movedPet.uid = makeUid(`${targetId}_pet`);
-  targetAcc.pets.push(movedPet);
-  Progression.notify(targetAcc, `🎁 New pet from ${getActiveChar().name}!`, `${movedPet.name} joined your Pet Sanctuary.`, "#f472b6");
+  Realm.sendEvent(targetId, { type: "petGift", pet: movedPet, from: getActiveChar().name });
   saveState();
   if (typeof createPetBillboard === "function") createPetBillboard(getActivePet());
   renderPetSanctuary();
-  alert(`Sent ${movedPet.name} to ${targetAcc.displayName}!`);
+  showPathboundToast("🎁 Pet sent!", `${movedPet.name} is on the way to ${targetAcc ? targetAcc.displayName : "your sibling"}.`, "#f472b6");
 };
 
 // 3. DAILY CHORE BOARD & CUSTOM GM MISSIONS
@@ -219,7 +225,10 @@ function buildPendingApprovalsHtml() {
           <strong>${escapeHtml(item.charName)}</strong> (${tag}): ${escapeHtml(item.title)}<br />
           <small>${payLabel} • +${item.coins || 0} Coins • +${item.xp || 0} XP</small>
         </div>
-        <button class="btn-action" onclick="approveChore('${item.id}')">Approve</button>
+        <div style="display:flex;gap:6px;">
+          <button class="btn-action" onclick="approveChore('${item.id}')">Approve</button>
+          <button class="btn-small" onclick="denyChore('${item.id}')" title="Remove without paying">✕</button>
+        </div>
       </div>
     `;
   }).join("");
@@ -313,7 +322,7 @@ window.submitChore = function(choreId) {
 
   const activeChar = getActiveChar();
 
-  appState.pendingApprovals.push({
+  const req = {
     id: makeUid("req"),
     accountId: acc.id,
     charName: (activeChar && activeChar.name) || acc.displayName,
@@ -322,8 +331,13 @@ window.submitChore = function(choreId) {
     usd: chore.usd,
     coins: chore.coins,
     xp: chore.xp,
-    isCustomQuest: false
-  });
+    isCustomQuest: false,
+    day: window.getTodayDateKey(),
+    ts: Date.now()
+  };
+  appState.pendingApprovals.push(req);
+  Realm.addPending(req);
+  showPathboundToast("📨 Sent to Dad for approval", chore.title, "#facc15");
   saveState();
   renderChoreBoard();
 };
@@ -339,7 +353,7 @@ window.submitCustomQuest = function(questId) {
   quest.status = "pending";
   const activeChar = getActiveChar();
 
-  appState.pendingApprovals.push({
+  const req = {
     id: makeUid("req_q"),
     accountId: acc.id,
     charName: (activeChar && activeChar.name) || acc.displayName,
@@ -349,9 +363,11 @@ window.submitCustomQuest = function(questId) {
     usd: quest.usd,
     coins: quest.coins,
     xp: quest.xp,
-    isCustomQuest: true
-  });
-
+    isCustomQuest: true,
+    ts: Date.now()
+  };
+  appState.pendingApprovals.push(req);
+  Realm.addPending(req);
   saveState();
   renderChoreBoard();
 };
@@ -448,14 +464,10 @@ function ensureGMCustomQuestBox() {
 
     if (!title) return;
 
-    const targets = recipient === "both"
-      ? ["daughter", "son"].filter(id => appState.accounts && appState.accounts[id])
-      : [recipient].filter(id => appState.accounts && appState.accounts[id]);
+    const targets = recipient === "both" ? ["daughter", "son"] : [recipient];
 
     targets.forEach(targetId => {
-      const targetAcc = appState.accounts[targetId];
-      ensureDailyAndQuestState(targetAcc);
-      targetAcc.customQuests.unshift({
+      Realm.sendEvent(targetId, { type: "questAssigned", quest: {
         id: makeUid(`cq_${targetId}`),
         title,
         usd,
@@ -463,12 +475,10 @@ function ensureGMCustomQuestBox() {
         xp,
         status: "active",
         sentAt: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
-      });
+      } });
     });
 
-    targets.forEach(targetId => Progression.notify(appState.accounts[targetId],
-      "🌟 New Bonus Quest!", `${title} (+$${usd.toFixed(2)} Bonus, +${coins} Coins)`, "#38bdf8"));
-    const whoLabel = recipient === "both" ? "Daughter & Son" : appState.accounts[recipient].displayName;
+    const whoLabel = recipient === "both" ? "Daughter & Son" : (recipient === "son" ? "Son" : "Daughter");
     window.pushRealmChat("Bonus Quest", `New Mission for ${whoLabel}: "${title}" (+$${usd.toFixed(2)} Bonus, +${coins} Coins)!`, true);
 
     saveState();
@@ -476,47 +486,9 @@ function ensureGMCustomQuestBox() {
     document.getElementById("cq-usd").value = "1.00";
     document.getElementById("cq-coins").value = "50";
     document.getElementById("cq-xp").value = "50";
-    alert(`Sent bonus quest "${title}" to ${recipient === "both" ? "Daughter & Son" : appState.accounts[recipient].displayName}!`);
-    renderChoreBoard();
+    showPathboundToast("🚀 Bonus quest sent", `"${title}" → ${whoLabel}`, "#38bdf8");
   });
 }
-
-function ensureGMPeltPicker() {
-  const char = getActiveChar();
-  if (!char || !getActiveAccount().isGM) return;
-
-  const gmModal = document.getElementById("modal-gm");
-  const rightPanel = gmModal ? gmModal.querySelectorAll(".panel-box")[1] : null;
-  if (!rightPanel) return;
-
-  const existing = document.getElementById("gm-pelt-picker-box");
-  if (existing) existing.remove();
-
-  const box = document.createElement("div");
-  box.id = "gm-pelt-picker-box";
-  box.style.marginTop = "14px";
-  box.innerHTML = `
-    <hr style="margin-bottom:10px; border-color:var(--border-color);" />
-    <h3>🐾 Citadel Beast-Kin Appearance</h3>
-    <div class="stack-form" style="margin-top:8px;">
-      <select id="gm-pelt-select" onchange="updatePeltStyle(this.value)">
-        <option value="wolf" ${char.peltStyle === "wolf" ? "selected" : ""}>🐺 Wolf-Pelt Warden</option>
-        <option value="gryphon" ${char.peltStyle === "gryphon" ? "selected" : ""}>🦅 Gryphon Wing-Mantle</option>
-        <option value="bear" ${char.peltStyle === "bear" ? "selected" : ""}>🐻 Iron Bear Claws</option>
-        <option value="shadow" ${char.peltStyle === "shadow" ? "selected" : ""}>🐈‍⬛ Shadow Stalker Hood</option>
-      </select>
-    </div>
-  `;
-  rightPanel.appendChild(box);
-}
-
-window.updatePeltStyle = function(style) {
-  const char = getActiveChar();
-  if (!char) return;
-  char.peltStyle = style;
-  saveState();
-  if (typeof buildThemeWorld === "function") buildThemeWorld();
-};
 
 function renderGMPanel() {
   const queueEl = document.getElementById("gm-approval-queue");
@@ -525,39 +497,33 @@ function renderGMPanel() {
   }
 
   ensureGMCustomQuestBox();
-  ensureGMPeltPicker();
 }
 
 window.approveChore = function(reqId) {
   const idx = appState.pendingApprovals.findIndex(r => r.id === reqId);
   if (idx === -1) return;
   const [req] = appState.pendingApprovals.splice(idx, 1);
-  const targetAcc = appState.accounts[req.accountId];
-  if (!targetAcc) return;
-
-  ensureDailyAndQuestState(targetAcc);
-  const isBonus = Boolean(req.isCustomQuest);
-
-  if (isBonus) {
-    const q = targetAcc.customQuests.find(item => item.id === req.customQuestId);
-    if (q) q.status = "completed";
-  } else if (!targetAcc.completedTodayChoreIds.includes(req.choreId)) {
-    targetAcc.completedTodayChoreIds.push(req.choreId);
+  // Clear out any duplicate copies of the same daily chore.
+  if (!req.isCustomQuest) {
+    appState.pendingApprovals
+      .filter(r => !r.isCustomQuest && r.accountId === req.accountId && r.choreId === req.choreId && r.day === req.day)
+      .forEach(dup => { Realm.removePending(dup.id); });
+    appState.pendingApprovals = appState.pendingApprovals.filter(r =>
+      r.isCustomQuest || !(r.accountId === req.accountId && r.choreId === req.choreId && r.day === req.day));
   }
-
-  Progression.completeChore(targetAcc, {
-    title: req.title,
-    usd: Number(req.usd) || 0,
-    coins: Number(req.coins) || 0,
-    xp: Number(req.xp) || 0,
-    isBonusQuest: isBonus
-  });
-
-  if (targetAcc.id !== currentUserId) {
-    showPathboundToast(`✅ Approved for ${targetAcc.displayName}`, req.title, "#4ade80");
-  }
+  Realm.removePending(req.id);
+  Realm.sendEvent(req.accountId, { type: "choreApproved", req });
+  showPathboundToast(`✅ Approved for ${req.charName}`, `${req.title} — they'll get it next time the game checks in.`, "#4ade80");
   renderGMPanel();
   renderChoreBoard();
+};
+
+window.denyChore = function(reqId) {
+  const idx = appState.pendingApprovals.findIndex(r => r.id === reqId);
+  if (idx === -1) return;
+  const [req] = appState.pendingApprovals.splice(idx, 1);
+  Realm.removePending(req.id);
+  renderGMPanel();
 };
 
 document.getElementById("gm-pet-forge-form").addEventListener("submit", e => {
@@ -567,15 +533,13 @@ document.getElementById("gm-pet-forge-form").addEventListener("submit", e => {
   const art = document.getElementById("forge-pet-art").value.trim() || "🐉";
   const recipientId = document.getElementById("forge-recipient").value;
 
-  const targetAcc = appState.accounts[recipientId];
-  targetAcc.pets.push(createPet({ name, species: name, role, art, originTheme: "citadel" }, recipientId));
-  if (recipientId !== currentUserId) {
-    Progression.notify(targetAcc, "🐉 A gift from Dad!", `${name} (${role}) joined your Pet Sanctuary.`, "#f472b6");
-  }
+  const pet = createPet({ name, species: name, role, art, originTheme: "citadel" }, recipientId);
+  if (recipientId === currentUserId) getActiveAccount().pets.push(pet);
+  else Realm.sendEvent(recipientId, { type: "petGift", pet, from: "Dad" });
   saveState();
   e.target.reset();
   document.getElementById("forge-pet-art").value = "🐉";
-  alert(`Forged and sent ${name} (${role}) to ${targetAcc.displayName}!`);
+  showPathboundToast("🔨 Pet forged!", `${name} (${role}) sent.`, "#f472b6");
 });
 
 document.getElementById("btn-gm-coins").addEventListener("click", () => {
@@ -592,63 +556,53 @@ document.getElementById("btn-gm-level").addEventListener("click", () => {
 });
 
 document.getElementById("btn-gm-reset-chores").addEventListener("click", () => {
-  ["daughter", "son"].forEach(id => {
-    const acc = appState.accounts[id];
-    acc.completedTodayChoreIds = [];
-  });
+  ["daughter", "son"].forEach(id => Realm.sendEvent(id, { type: "resetChores" }));
+  appState.pendingApprovals.filter(r => !r.isCustomQuest).forEach(r => Realm.removePending(r.id));
   appState.pendingApprovals = appState.pendingApprovals.filter(r => r.isCustomQuest);
-  saveState();
   renderGMPanel();
   showPathboundToast("Daily chores reset", "Both kids can submit today's chores again.", "#facc15");
 });
 
 document.getElementById("btn-gm-clear-quests").addEventListener("click", () => {
-  let removed = 0;
-  ["daughter", "son"].forEach(id => {
-    const acc = appState.accounts[id];
-    const before = acc.customQuests.length;
-    acc.customQuests = acc.customQuests.filter(q => q.status !== "completed");
-    removed += before - acc.customQuests.length;
-  });
-  saveState();
-  showPathboundToast("Bonus quests cleaned up", `Removed ${removed} finished quest(s).`, "#facc15");
+  ["daughter", "son"].forEach(id => Realm.sendEvent(id, { type: "clearQuests" }));
+  showPathboundToast("Bonus quests cleaned up", "Finished quests will clear next time each kid plays.", "#facc15");
+});
+
+document.getElementById("btn-gm-reset-kid").addEventListener("click", async () => {
+  const id = document.getElementById("gm-reset-kid-select").value;
+  const label = id === "son" ? "Son" : "Daughter";
+  if (!confirm(`Erase ALL of ${label}'s progress and start them over at character creation?`)) return;
+  const fresh = createNewPlayerAccount(id, label);
+  fresh.updatedAt = Date.now() + 60000;
+  fresh.updatedBy = "gm-reset";
+  await Realm.safe(() => Realm.backend.set(`accounts/${id}`, fresh));
+  await Realm.safe(() => Realm.backend.remove(`inbox/${id}`));
+  appState.pendingApprovals.filter(r => r.accountId === id).forEach(r => Realm.removePending(r.id));
+  appState.pendingApprovals = appState.pendingApprovals.filter(r => r.accountId !== id);
+  appState.accounts[id] = fresh;
+  showPathboundToast("Profile reset", `${label} will start fresh at character creation.`, "#facc15");
+  renderGMPanel();
 });
 
 document.getElementById("btn-mark-paid").addEventListener("click", () => {
-  const lines = ["daughter", "son"].map(id => {
-    const a = appState.accounts[id];
-    return `${a.displayName}: $${(a.allowanceUsd + a.bonusAllowanceUsd).toFixed(2)}`;
-  }).join("\n");
+  const kids = ["daughter", "son"].map(id => appState.accounts[id]).filter(Boolean);
+  if (!kids.length) return;
+  const lines = kids.map(a => `${a.displayName}: $${(a.allowanceUsd + a.bonusAllowanceUsd).toFixed(2)}`).join("\n");
   if (!confirm(`Mark these as paid and start a new month?\n\n${lines}\n\nPrint the statement first if you want a copy.`)) return;
-  ["daughter", "son"].forEach(id => {
-    const a = appState.accounts[id];
-    a.payouts.push({
-      date: new Date().toLocaleDateString(),
-      monthly: a.allowanceUsd,
-      bonus: a.bonusAllowanceUsd,
-      items: a.approvedHistory.length
-    });
-    Progression.notify(a, "💵 Allowance paid!",
-      `Dad paid out $${(a.allowanceUsd + a.bonusAllowanceUsd).toFixed(2)}. New month starts now!`, "#4ade80");
-    a.allowanceUsd = 0;
-    a.bonusAllowanceUsd = 0;
-    a.approvedHistory = [];
-  });
-  saveState();
-  showPathboundToast("New month started", "Balances reset to $0.00. Past payouts are saved.", "#4ade80");
+  kids.forEach(a => Realm.sendEvent(a.id, { type: "payout", monthly: a.allowanceUsd, bonus: a.bonusAllowanceUsd }));
+  showPathboundToast("New month started", "Balances reset the next time each kid plays. Payout history is kept.", "#4ade80");
 });
 
 document.getElementById("btn-gm-rift").addEventListener("click", () => {
   appState.crossoverActive = !appState.crossoverActive;
-  saveState();
-  alert(`Crossover Rift is now ${appState.crossoverActive ? "ACTIVE" : "OFF"}.`);
+  Realm.saveMeta();
+  showPathboundToast("Crossover Rift", appState.crossoverActive ? "ACTIVE — creatures from other paths can appear." : "OFF", "#a78bfa");
 });
 
 document.getElementById("btn-print-statement").addEventListener("click", () => {
   const area = document.getElementById("print-statement-area");
-  const rowsHtml = ["daughter", "son"].map(id => {
+  const rowsHtml = ["daughter", "son"].filter(id => appState.accounts[id]).map(id => {
     const acc = appState.accounts[id];
-    ensureDailyAndQuestState(acc);
     const monthlyAmt = Number(acc.allowanceUsd || 0);
     const bonusAmt = Number(acc.bonusAllowanceUsd || 0);
     const totalAmt = monthlyAmt + bonusAmt;
@@ -658,7 +612,7 @@ document.getElementById("btn-print-statement").addEventListener("click", () => {
       : "<li>No approved chores or bonus quests logged yet.</li>";
 
     return `
-      <h3>${acc.displayName}</h3>
+      <h3>${escapeHtml(acc.displayName)}${acc.characters[0] ? ` (${escapeHtml(acc.characters[0].name)})` : ""}</h3>
       <p>
         <strong>Monthly Allowance:</strong> $${monthlyAmt.toFixed(2)}<br />
         <strong>Bonus Allowance:</strong> $${bonusAmt.toFixed(2)}<br />

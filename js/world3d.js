@@ -1,8 +1,11 @@
 // Pathbound 3D World Engine (Three.js + Human-Proportioned Hero + Archetype 3D Pets + Collision + Signposts)
 
+// Treat hex colors as sRGB so the procedural props look right next to the glTF models.
+if (THREE.ColorManagement) THREE.ColorManagement.legacyMode = false;
+
 let scene, camera, renderer;
 let playerMesh, petGroup, petRingMesh;
-let playerLimbs = null;
+let playerHero = null;
 let petLimbs = null;
 let terrainGroup, propsGroup, interactiveObjects = [], animatedProps = [], obstacleColliders = [];
 let keysPressed = {};
@@ -152,6 +155,7 @@ function createSignBoardSprite(title, bgHex = "#1e293b", borderHex = "#facc15", 
   ctx.fillText(title, 128, 37);
 
   const tex = new THREE.CanvasTexture(canvas);
+  tex.encoding = THREE.sRGBEncoding;
   const mat = new THREE.SpriteMaterial({ map: tex, transparent: true });
   const sprite = new THREE.Sprite(mat);
   sprite.scale.set(2.2, 0.62, 1);
@@ -259,6 +263,7 @@ function createGroundTexture(themeName) {
   }
 
   const tex = new THREE.CanvasTexture(canvas);
+  tex.encoding = THREE.sRGBEncoding;
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(24, 24);
@@ -284,6 +289,7 @@ function init3DWorld() {
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.outputEncoding = THREE.sRGBEncoding;
 
   const hemiLight = new THREE.HemisphereLight(0xffffff, 0x334155, 0.88);
   scene.add(hemiLight);
@@ -312,11 +318,15 @@ function buildThemeWorld() {
   interactiveObjects = [];
   animatedProps = [];
   obstacleColliders = [];
+  npcHeroes.forEach(h => h.dispose());
+  npcHeroes = [];
+  wildCreatures = [];
 
-  const hasUser = Boolean(currentUserId && appState && appState.accounts && appState.accounts[currentUserId]);
-  const char = hasUser ? getActiveChar() : { theme: "fablewood", peltStyle: "wolf" };
-  const themeName = char && char.theme ? char.theme : "fablewood";
-  const themeData = GAME_DATA.themes[themeName] || GAME_DATA.themes.fablewood;
+  const hasUser = Boolean(currentUserId && getActiveChar());
+  const char = hasUser ? getActiveChar() : { theme: "meadow", appearance: { look: "Knight" } };
+  const themeName = GAME_DATA.themes[char.theme] ? char.theme : "fablewood";
+  const themeData = GAME_DATA.themes[themeName];
+  const visualTheme = themeName === "meadow" ? "fablewood" : themeName;
 
   scene.background.setHex(themeData.skyColor);
   if (scene.fog) {
@@ -324,7 +334,7 @@ function buildThemeWorld() {
     scene.fog.density = themeName === "starlight" ? 0.012 : 0.014;
   }
 
-  const groundTex = createGroundTexture(themeName);
+  const groundTex = createGroundTexture(visualTheme);
   const groundGeo = new THREE.PlaneGeometry(80, 80);
   const groundMat = new THREE.MeshStandardMaterial({
     map: groundTex,
@@ -336,27 +346,20 @@ function buildThemeWorld() {
   ground.receiveShadow = true;
   terrainGroup.add(ground);
 
-  createCourtyardPathsAndDais(themeName);
-  createArenaBoundaryMarkers(themeName);
-  createAmbientParticles(themeName);
+  createCourtyardPathsAndDais(visualTheme);
+  createArenaBoundaryMarkers(visualTheme);
+  createAmbientParticles(visualTheme);
 
-  if (playerMesh) {
-    scene.remove(playerMesh);
-    playerMesh = null;
-  }
-  playerLimbs = null;
+  if (playerMesh) scene.remove(playerMesh);
+  const appearance = char.appearance || { look: "Knight", headgear: true, cape: true, gear: "none", tint: "#ffffff" };
+  if (!playerHero) playerHero = HeroModels.create(appearance);
+  else if (JSON.stringify(playerHero.appearance) !== JSON.stringify(appearance)) playerHero.setAppearance(appearance);
+  playerMesh = playerHero.group;
 
-  if (themeName === "citadel") {
-    playerMesh = createBeastKinAvatar(char ? char.peltStyle : "wolf");
-  } else {
-    playerMesh = createStyledExplorer(themeName);
-  }
-
-  playerYaw = 0;
-  cameraOrbitYaw = 0;
-  forwardVelocity = 0;
-  strafeVelocity = 0;
-  playerMesh.position.set(0, 0, 0);
+  playerYaw = Math.PI;
+  cameraYaw = Math.PI;
+  moveSpeedCurrent = 0;
+  playerMesh.position.set(0, 0, 4);
   playerMesh.rotation.y = playerYaw;
   scene.add(playerMesh);
 
@@ -364,7 +367,9 @@ function buildThemeWorld() {
     createPetBillboard(getActivePet());
   }
 
-  if (themeName === "fablewood") {
+  if (themeName === "meadow") {
+    buildTutorialMeadow();
+  } else if (themeName === "fablewood") {
     createTree(-6, 0, -6);
     createTree(6, 0, -8);
     createTree(-11, 0, 5);
@@ -402,8 +407,8 @@ function buildThemeWorld() {
     createResourceNode(9.5, 0, 2.0, "orb", "Ancient Capture Shrine");
     createResourceNode(-4.5, 0, 9.5, "gold", "Meadow Coin Cache");
 
-    createTallGrass(4, 0, 4, "Tall Meadow Grass (Wild Battle Zone)", "fablewood");
-    createTallGrass(-8, 0, -4, "Deep Grove Grass (Wild Battle Zone)", "fablewood");
+    spawnWildGroup(4, 4, "fablewood", 3, 3.5);
+    spawnWildGroup(-8, -4, "fablewood", 3, 3.5);
   } else if (themeName === "starlight") {
     createSciFiConsole(-5, 0, -5);
     createSciFiConsole(5.5, 0, 5.5);
@@ -427,8 +432,8 @@ function buildThemeWorld() {
     createResourceNode(8.5, 0, -1.5, "orb", "Stasis Beacon");
     createResourceNode(-3.5, 0, 9.5, "gold", "Nebula Core Cache");
 
-    createTallGrass(4, 0, 4, "Plasma Nebula Cloud (Wild Encounter)", "starlight");
-    createTallGrass(-8, 0, 7, "Astral Rift Patch (Wild Encounter)", "starlight");
+    spawnWildGroup(4, 4, "starlight", 3, 3.5);
+    spawnWildGroup(-8, 7, "starlight", 3, 3.5);
   } else {
     createCastlePillar(-6, 0, -6);
     createCastlePillar(6, 0, -6);
@@ -469,9 +474,9 @@ function buildThemeWorld() {
     createResourceNode(-4.5, 0, 10.5, "gold", "Armory Coin Chest");
     createResourceNode(0, 0, 9.5, "orb", "Runic Capture Crystal");
 
-    createTallGrass(5.5, 0, 5.5, "Citadel Beast Trials", "citadel");
-    createTallGrass(-7.5, 0, -2.5, "Outer Bastion Beast Grounds", "citadel");
-    createTallGrass(7.5, 0, -7.5, "Sanctum Stalker Pit", "citadel");
+    spawnWildGroup(5.5, 5.5, "citadel", 3, 3.5);
+    spawnWildGroup(-7.5, -2.5, "citadel", 3, 3.5);
+    spawnWildGroup(7.5, -7.5, "citadel", 3, 3.5);
   }
 
   terrainGroup.add(propsGroup);
@@ -544,278 +549,6 @@ function createMushroomCluster(x, y, z, capHex = 0xef4444) {
   group.position.set(x, y, z);
   propsGroup.add(group);
   addCollider(x, z, 0.45);
-}
-
-function attachArticulatedLimbs(group, limbHex, trimHex) {
-  const legGeo = makeLimbGeometry(0.115, 0.088, 0.82, 12);
-  const legMat = new THREE.MeshStandardMaterial({ color: limbHex, roughness: 0.68 });
-
-  const leftLegPivot = new THREE.Group();
-  leftLegPivot.position.set(-0.18, 0.82, 0);
-  const leftLegMesh = new THREE.Mesh(legGeo, legMat);
-  leftLegMesh.position.y = -0.41;
-  leftLegMesh.castShadow = true;
-  leftLegPivot.add(leftLegMesh);
-  group.add(leftLegPivot);
-
-  const rightLegPivot = new THREE.Group();
-  rightLegPivot.position.set(0.18, 0.82, 0);
-  const rightLegMesh = new THREE.Mesh(legGeo, legMat);
-  rightLegMesh.position.y = -0.41;
-  rightLegMesh.castShadow = true;
-  rightLegPivot.add(rightLegMesh);
-  group.add(rightLegPivot);
-
-  const armGeo = makeLimbGeometry(0.092, 0.072, 0.72, 12);
-  const armMat = new THREE.MeshStandardMaterial({ color: trimHex || limbHex, roughness: 0.62 });
-
-  const leftArmPivot = new THREE.Group();
-  leftArmPivot.position.set(-0.46, 1.56, 0);
-  const leftArmMesh = new THREE.Mesh(armGeo, armMat);
-  leftArmMesh.position.y = -0.34;
-  leftArmMesh.castShadow = true;
-  leftArmPivot.add(leftArmMesh);
-  group.add(leftArmPivot);
-
-  const rightArmPivot = new THREE.Group();
-  rightArmPivot.position.set(0.46, 1.56, 0);
-  const rightArmMesh = new THREE.Mesh(armGeo, armMat);
-  rightArmMesh.position.y = -0.34;
-  rightArmMesh.castShadow = true;
-  rightArmPivot.add(rightArmMesh);
-  group.add(rightArmPivot);
-
-  playerLimbs = { leftLegPivot, rightLegPivot, leftArmPivot, rightArmPivot };
-}
-
-function addHeroFrontAndBackDetails(group, options = {}) {
-  const {
-    packColor = 0x78350f,
-    capeColor = 0x991b1b,
-    trimColor = 0xfacc15,
-    eyeColor = 0x0f172a,
-    hasCape = true,
-    hasPauldrons = false
-  } = options;
-
-  const eyeGeo = new THREE.SphereGeometry(0.045, 10, 10);
-  const eyeMat = new THREE.MeshBasicMaterial({ color: eyeColor });
-
-  const leftEye = new THREE.Mesh(eyeGeo, eyeMat);
-  leftEye.position.set(-0.1, 1.98, 0.25);
-  group.add(leftEye);
-
-  const rightEye = new THREE.Mesh(eyeGeo, eyeMat);
-  rightEye.position.set(0.1, 1.98, 0.25);
-  group.add(rightEye);
-
-  const belt = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.29, 0.31, 0.11, 16),
-    new THREE.MeshStandardMaterial({ color: trimColor, metalness: 0.5, roughness: 0.35 })
-  );
-  belt.scale.set(1.12, 1, 0.68);
-  belt.position.set(0, 0.86, 0);
-  belt.castShadow = true;
-  group.add(belt);
-
-  const buckle = new THREE.Mesh(
-    new THREE.BoxGeometry(0.12, 0.11, 0.05),
-    new THREE.MeshStandardMaterial({ color: 0xfef08a, emissive: trimColor, emissiveIntensity: 0.35 })
-  );
-  buckle.position.set(0, 0.86, 0.22);
-  group.add(buckle);
-
-  const pack = new THREE.Mesh(
-    new THREE.SphereGeometry(0.22, 12, 12),
-    new THREE.MeshStandardMaterial({ color: packColor, roughness: 0.78 })
-  );
-  pack.scale.set(1.05, 1.25, 0.55);
-  pack.position.set(0, 1.3, -0.25);
-  pack.castShadow = true;
-  group.add(pack);
-
-  if (hasCape) {
-    const cape = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.22, 0.38, 0.92, 14, 1, true, Math.PI * 0.65, Math.PI * 0.7),
-      new THREE.MeshStandardMaterial({
-        color: capeColor,
-        roughness: 0.78,
-        side: THREE.DoubleSide
-      })
-    );
-    cape.position.set(0, 1.18, -0.11);
-    cape.rotation.x = 0.14;
-    cape.castShadow = true;
-    group.add(cape);
-  }
-
-  if (hasPauldrons) {
-    const pauldronGeo = new THREE.SphereGeometry(0.15, 12, 10, 0, Math.PI * 2, 0, Math.PI * 0.55);
-    const pauldronMat = new THREE.MeshStandardMaterial({
-      color: trimColor,
-      metalness: 0.45,
-      roughness: 0.38
-    });
-    const lPad = new THREE.Mesh(pauldronGeo, pauldronMat);
-    lPad.position.set(-0.44, 1.6, 0);
-    lPad.rotation.z = 0.22;
-    lPad.castShadow = true;
-    group.add(lPad);
-
-    const rPad = new THREE.Mesh(pauldronGeo, pauldronMat);
-    rPad.position.set(0.44, 1.6, 0);
-    rPad.rotation.z = -0.22;
-    rPad.castShadow = true;
-    group.add(rPad);
-  }
-}
-
-function createStyledExplorer(themeName) {
-  const group = new THREE.Group();
-  const isStar = themeName === "starlight";
-
-  attachArticulatedLimbs(group, isStar ? 0x1e293b : 0x3f2e21, isStar ? 0x0284c7 : 0x2563eb);
-
-  const torso = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.36, 0.28, 0.82, 16),
-    new THREE.MeshStandardMaterial({
-      color: isStar ? 0x0284c7 : 0x2563eb,
-      roughness: 0.45,
-      metalness: isStar ? 0.35 : 0.1
-    })
-  );
-  torso.scale.set(1.1, 1, 0.66);
-  torso.position.y = 1.24;
-  torso.castShadow = true;
-  group.add(torso);
-
-  const neck = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.095, 0.11, 0.14, 12),
-    new THREE.MeshStandardMaterial({ color: isStar ? 0xe0f2fe : 0xfde68a, roughness: 0.5 })
-  );
-  neck.position.y = 1.7;
-  group.add(neck);
-
-  const head = new THREE.Mesh(
-    new THREE.SphereGeometry(0.26, 16, 14),
-    new THREE.MeshStandardMaterial({
-      color: isStar ? 0xe0f2fe : 0xfde68a,
-      roughness: 0.48
-    })
-  );
-  head.scale.set(0.92, 1.08, 0.96);
-  head.position.y = 1.98;
-  head.castShadow = true;
-  group.add(head);
-
-  if (isStar) {
-    const visor = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.25, 0.25, 0.11, 16, 1, false, -0.7, 1.4),
-      new THREE.MeshStandardMaterial({
-        color: 0x38bdf8,
-        emissive: 0x0ea5e9,
-        emissiveIntensity: 0.75
-      })
-    );
-    visor.position.set(0, 2.0, 0.02);
-    group.add(visor);
-
-    addHeroFrontAndBackDetails(group, {
-      packColor: 0x1e293b,
-      capeColor: 0x0369a1,
-      trimColor: 0x38bdf8,
-      eyeColor: 0x0f172a,
-      hasCape: true,
-      hasPauldrons: true
-    });
-  } else {
-    addHeroFrontAndBackDetails(group, {
-      packColor: 0x78350f,
-      capeColor: 0x15803d,
-      trimColor: 0xfacc15,
-      eyeColor: 0x1e293b,
-      hasCape: true,
-      hasPauldrons: false
-    });
-  }
-
-  return group;
-}
-
-function createBeastKinAvatar(peltStyle = "wolf") {
-  const group = new THREE.Group();
-
-  const styles = {
-    wolf: { body: 0x27272a, pelt: 0xb45309, trim: 0xeab308, cape: 0x991b1b },
-    gryphon: { body: 0x1e293b, pelt: 0x38bdf8, trim: 0xf59e0b, cape: 0x1d4ed8 },
-    bear: { body: 0x292524, pelt: 0x78350f, trim: 0xd97706, cape: 0x7c2d12 },
-    shadow: { body: 0x09090b, pelt: 0x581c87, trim: 0xa855f7, cape: 0x4c1d95 }
-  };
-  const cfg = styles[peltStyle] || styles.wolf;
-
-  attachArticulatedLimbs(group, cfg.body, cfg.pelt);
-
-  const torso = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.38, 0.29, 0.84, 16),
-    new THREE.MeshStandardMaterial({ color: cfg.body, roughness: 0.55, metalness: 0.15 })
-  );
-  torso.scale.set(1.1, 1, 0.68);
-  torso.position.y = 1.25;
-  torso.castShadow = true;
-  group.add(torso);
-
-  const pelt = new THREE.Mesh(
-    new THREE.SphereGeometry(0.38, 14, 12),
-    new THREE.MeshStandardMaterial({ color: cfg.pelt, roughness: 0.82 })
-  );
-  pelt.scale.set(1.25, 0.42, 0.78);
-  pelt.position.y = 1.62;
-  pelt.castShadow = true;
-  group.add(pelt);
-
-  const neck = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.1, 0.12, 0.14, 12),
-    new THREE.MeshStandardMaterial({ color: 0xe7e5e4, roughness: 0.5 })
-  );
-  neck.position.y = 1.72;
-  group.add(neck);
-
-  const head = new THREE.Mesh(
-    new THREE.SphereGeometry(0.26, 16, 14),
-    new THREE.MeshStandardMaterial({ color: 0xe7e5e4, roughness: 0.48 })
-  );
-  head.scale.set(0.94, 1.06, 0.98);
-  head.position.y = 2.0;
-  head.castShadow = true;
-  group.add(head);
-
-  const earGeo = new THREE.ConeGeometry(0.085, 0.26, 8);
-  const earMat = new THREE.MeshStandardMaterial({
-    color: cfg.trim,
-    emissive: cfg.trim,
-    emissiveIntensity: 0.18
-  });
-
-  const leftEar = new THREE.Mesh(earGeo, earMat);
-  leftEar.position.set(-0.16, 2.34, 0);
-  leftEar.rotation.z = 0.24;
-  group.add(leftEar);
-
-  const rightEar = new THREE.Mesh(earGeo, earMat);
-  rightEar.position.set(0.16, 2.34, 0);
-  rightEar.rotation.z = -0.24;
-  group.add(rightEar);
-
-  addHeroFrontAndBackDetails(group, {
-    packColor: cfg.pelt,
-    capeColor: cfg.cape,
-    trimColor: cfg.trim,
-    eyeColor: 0x111827,
-    hasCape: true,
-    hasPauldrons: true
-  });
-
-  return group;
 }
 
 function createCourtyardPathsAndDais(themeName) {
@@ -1235,13 +968,35 @@ function getPetArchetypeConfig(pet) {
       eye: 0xffffff
     };
   }
-  return {
-    archetype: "beast",
-    primary: 0xd97706,
-    secondary: 0x78350f,
-    accent: 0xfef3c7,
-    eye: 0x111827
-  };
+  // Beasts get colors from their species so every critter looks different.
+  const BEAST_COLORS = [
+    [["bunny", "rabbit", "puff"], 0xf5f5f4, 0xf9a8d4],
+    [["turtle", "tortoise", "pebble"], 0x65a30d, 0x78716c],
+    [["mouse", "dandelion"], 0xa8a29e, 0xfde68a],
+    [["bear", "honey"], 0x92400e, 0xfbbf24],
+    [["badger", "grove"], 0x57534e, 0xf5f5f4],
+    [["toad", "frog", "dew"], 0x22c55e, 0x14532d],
+    [["axolotl", "moss"], 0xf9a8d4, 0x86efac],
+    [["owl", "lantern"], 0xa16207, 0xfde047],
+    [["fox"], 0xea580c, 0xfff7ed],
+    [["lynx", "comet", "panther", "stalker"], 0x7c3aed, 0xe9d5ff],
+    [["wolf", "rune"], 0x64748b, 0x93c5fd],
+    [["gryphon", "phoenix", "valor"], 0xca8a04, 0xfef3c7],
+    [["slime", "blob", "jelly", "nebula", "bubble"], 0x38bdf8, 0xe0f2fe],
+    [["crawler", "beetle", "gecko"], 0x0d9488, 0x99f6e4],
+    [["hatchling"], 0xfde68a, 0xfef9c3]
+  ];
+  const match = BEAST_COLORS.find(([keys]) => keys.some(k => raw.includes(k)));
+  let primary = 0xd97706, accent = 0xfef3c7;
+  if (match) { primary = match[1]; accent = match[2]; }
+  else {
+    const palette = [0xd97706, 0x0ea5e9, 0x16a34a, 0xdb2777, 0x7c3aed, 0x65a30d];
+    let h = 0;
+    for (const ch of raw) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+    primary = palette[h % palette.length];
+  }
+  const secondary = new THREE.Color(primary).multiplyScalar(0.55).getHex();
+  return { archetype: "beast", primary, secondary, accent, eye: 0x111827 };
 }
 
 function attachFourLeggedLimbs(group, legHex) {
@@ -1452,28 +1207,30 @@ function createPetBillboard(pet) {
 function setupEventListeners() {
   window.addEventListener("keydown", e => {
     if (e.target && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
-    keysPressed[e.key.toLowerCase()] = true;
+    const k = e.key.toLowerCase();
+    keysPressed[k] = true;
+    if (k === " ") { e.preventDefault(); requestJump(); }
   });
-
-  window.addEventListener("keyup", e => {
-    keysPressed[e.key.toLowerCase()] = false;
-  });
-
+  window.addEventListener("keyup", e => { keysPressed[e.key.toLowerCase()] = false; });
   window.addEventListener("blur", clearMovementInputs);
 
   document.addEventListener("pointerlockchange", () => {
     const canvas = document.getElementById("game-canvas");
-    const locked = Boolean(canvas && document.pointerLockElement === canvas);
-    if (!locked && isDraggingRight) {
+    if (!(canvas && document.pointerLockElement === canvas) && isDraggingRight) {
       isDraggingRight = false;
       setRightDragCursor(false);
     }
   });
-
   document.addEventListener("contextmenu", e => {
     if (e.target && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
     e.preventDefault();
   }, { capture: true });
+
+  const turnCamera = (dx, dy) => {
+    cameraYaw -= dx * 0.008;
+    window.cameraTurnTotal = (window.cameraTurnTotal || 0) + Math.abs(dx * 0.008);
+    cameraPitch = Math.max(0.12, Math.min(1.25, cameraPitch + dy * 0.006));
+  };
 
   const camZone = document.getElementById("camera-touch-zone");
   if (camZone) {
@@ -1482,149 +1239,180 @@ function setupEventListeners() {
       isDraggingLeft = true;
       previousMousePosition = { x: e.touches[0].clientX, y: e.touches[0].clientY };
     }, { passive: true });
-
     camZone.addEventListener("touchmove", e => {
       if (!isDraggingLeft || !e.touches || !e.touches.length) return;
-      const dx = e.touches[0].clientX - previousMousePosition.x;
-      const dy = e.touches[0].clientY - previousMousePosition.y;
-      cameraOrbitYaw -= dx * 0.008;
-      cameraPitch = Math.max(0.15, Math.min(1.25, cameraPitch + dy * 0.006));
+      turnCamera(e.touches[0].clientX - previousMousePosition.x, e.touches[0].clientY - previousMousePosition.y);
       previousMousePosition = { x: e.touches[0].clientX, y: e.touches[0].clientY };
     }, { passive: true });
-
-    camZone.addEventListener("touchend", () => {
-      isDraggingLeft = false;
-      window.touchMoveVector = { x: 0, y: 0 };
-    });
-
-    camZone.addEventListener("touchcancel", () => {
-      isDraggingLeft = false;
-      window.touchMoveVector = { x: 0, y: 0 };
-    });
+    const endCam = () => { isDraggingLeft = false; };
+    camZone.addEventListener("touchend", endCam);
+    camZone.addEventListener("touchcancel", endCam);
   }
 
   window.addEventListener("mousedown", e => {
     if (e.button !== 0 && e.button !== 2) return;
-    if (e.target.closest(".modal:not(.hidden)") || e.target.closest("input, textarea, select, button")) return;
+    if (e.target.closest(".modal:not(.hidden)") || e.target.closest(".overlay-screen:not(.hidden)") ||
+        e.target.closest("input, textarea, select, button, #dev-chat-box, #pb-companion-panel, #quest-tracker")) return;
     if (e.button === 0) isDraggingLeft = true;
-    if (e.button === 2) {
-      isDraggingRight = true;
-      setRightDragCursor(true);
-      requestRightPointerLock();
-    }
+    if (e.button === 2) { isDraggingRight = true; setRightDragCursor(true); requestRightPointerLock(); }
     previousMousePosition = { x: e.clientX, y: e.clientY };
   });
-
   window.addEventListener("mousemove", e => {
     if (!isDraggingLeft && !isDraggingRight) return;
-
     const canvas = document.getElementById("game-canvas");
     const isLocked = Boolean(canvas && document.pointerLockElement === canvas);
-
     const dx = isLocked ? (e.movementX || 0) : (e.clientX - previousMousePosition.x);
     const dy = isLocked ? (e.movementY || 0) : (e.clientY - previousMousePosition.y);
-
-    if (isDraggingLeft) {
-      cameraOrbitYaw -= dx * 0.007;
-      cameraPitch = Math.max(0.15, Math.min(1.25, cameraPitch + dy * 0.006));
-    }
-
-    if (isDraggingRight) {
-      playerYaw -= dx * 0.007;
-      cameraOrbitYaw = 0;
-      cameraPitch = Math.max(0.15, Math.min(1.25, cameraPitch + dy * 0.006));
-    }
-
-    if (!isLocked) {
-      previousMousePosition = { x: e.clientX, y: e.clientY };
-    }
+    turnCamera(dx, dy);
+    if (!isLocked) previousMousePosition = { x: e.clientX, y: e.clientY };
   });
-
   window.addEventListener("mouseup", e => {
     if (e.button === 0) isDraggingLeft = false;
-    if (e.button === 2) {
-      isDraggingRight = false;
-      setRightDragCursor(false);
-      releasePointerLock();
-    }
+    if (e.button === 2) { isDraggingRight = false; setRightDragCursor(false); releasePointerLock(); }
   });
-
   window.addEventListener("wheel", e => {
-    if (e.target.closest(".modal:not(.hidden)") || e.target.closest("input, textarea, select")) return;
+    if (e.target.closest(".modal:not(.hidden)") || e.target.closest(".overlay-screen:not(.hidden)") ||
+        e.target.closest("input, textarea, select, #dev-chat-box")) return;
     e.preventDefault();
-    targetCameraDist = Math.max(4, Math.min(20, targetCameraDist + e.deltaY * 0.008));
+    targetCameraDist = Math.max(3.5, Math.min(18, targetCameraDist + e.deltaY * 0.008));
   }, { passive: false });
 
   const zoomBtn = document.getElementById("btn-touch-zoom");
-  if (zoomBtn) {
-    zoomBtn.addEventListener("click", () => {
-      const zoomSteps = [5, 9, 14, 19];
-      const nextStep = zoomSteps.find(d => d > targetCameraDist + 0.5) ?? zoomSteps[0];
-      targetCameraDist = nextStep;
-    });
-  }
-
+  if (zoomBtn) zoomBtn.addEventListener("click", () => {
+    const steps = [4.5, 7.5, 11, 15];
+    targetCameraDist = steps.find(d => d > targetCameraDist + 0.5) ?? steps[0];
+  });
   const jumpBtn = document.getElementById("btn-touch-jump");
-  if (jumpBtn) {
-    jumpBtn.addEventListener("click", () => checkInteractions(true));
-  }
-
+  if (jumpBtn) jumpBtn.addEventListener("click", requestJump);
   const interactBtn = document.getElementById("btn-touch-interact");
-  if (interactBtn) {
-    interactBtn.addEventListener("click", () => {
-      window.triggeredInteract = true;
-      checkInteractions(true);
-    });
-  }
+  if (interactBtn) interactBtn.addEventListener("click", () => { window.triggeredInteract = true; });
 }
 
-window.setBattleCooldown = function(ms = 4000) {
-  battleCooldownUntil = Date.now() + ms;
-};
+// ---------- PLAYER MOVEMENT (camera-relative, time-based) ----------
+let cameraYaw = 0;
+let playerVelY = 0;
+let playerOnGround = true;
+let moveSpeedCurrent = 0;
+let actionLockUntil = 0;
+const gameClock = new THREE.Clock();
+const WORLD_RADIUS = 36;
 
-function triggerEncounter(label) {
-  if (typeof window.startWildBattle !== "function") {
-    console.warn("startWildBattle is not loaded yet.");
-    return;
-  }
-  battleCooldownUntil = Date.now() + 4000;
-  clearMovementInputs();
-  window.startWildBattle(label);
+function requestJump() {
+  if (!playerOnGround || !playerMesh || document.querySelector(".modal:not(.hidden), .overlay-screen:not(.hidden)")) return;
+  if (Date.now() < actionLockUntil) return;
+  playerVelY = 6.2;
+  playerOnGround = false;
+  if (playerHero) playerHero.play("jump");
 }
 
-function gatherResourceNode(obj) {
-  const now = Date.now();
-  const data = obj.userData || {};
-  if (data.nextAvailableAt && now < data.nextAvailableAt) return;
+function getPlayerSpeedMultiplier() {
+  const char = getActiveChar();
+  if (!char) return 1;
+  let m = 1;
+  if (char.charClass === "Ranger") m *= 1.15;
+  m *= 1 + 0.08 * ((char.talents && char.talents.rn_stride) || 0);
+  return m;
+}
 
-  data.nextAvailableAt = now + 15000;
-  if (data.nodeMesh) {
-    data.nodeMesh.visible = false;
+function facePlayerToward(target) {
+  if (!playerMesh) return;
+  playerYaw = Math.atan2(target.x - playerMesh.position.x, target.z - playerMesh.position.z);
+  playerMesh.rotation.y = playerYaw;
+}
+
+function updatePlayer(dt) {
+  if (!playerMesh || !camera) return;
+  worldClock += dt * 1.2;
+  updateAnimatedProps();
+  updateWildCreatures(dt);
+
+  const blocked = Boolean(document.querySelector(".modal:not(.hidden), .overlay-screen:not(.hidden)"));
+  const locked = Date.now() < actionLockUntil;
+
+  let ix = 0, iz = 0, analog = 1;
+  if (!blocked && !locked) {
+    iz = (keysPressed["w"] || keysPressed["arrowup"] ? 1 : 0) - (keysPressed["s"] || keysPressed["arrowdown"] ? 1 : 0);
+    ix = (keysPressed["d"] || keysPressed["arrowright"] ? 1 : 0) - (keysPressed["a"] || keysPressed["arrowleft"] ? 1 : 0);
+    const t = window.touchMoveVector || { x: 0, y: 0 };
+    if (Math.abs(t.x) > 0.05 || Math.abs(t.y) > 0.05) {
+      ix = t.x; iz = -t.y;
+      analog = Math.min(1, Math.hypot(t.x, t.y));
+    }
+  }
+  const inputMag = Math.min(1, Math.hypot(ix, iz));
+  const walking = keysPressed["shift"] || (analog < 0.55);
+  const runSpeed = 5.4 * getPlayerSpeedMultiplier();
+  const targetSpeed = inputMag > 0 ? (walking ? 2.2 : runSpeed) * (analog < 1 ? Math.max(0.45, analog) : 1) : 0;
+  moveSpeedCurrent += (targetSpeed - moveSpeedCurrent) * Math.min(1, dt * 10);
+  if (moveSpeedCurrent < 0.02) moveSpeedCurrent = 0;
+
+  if (inputMag > 0) {
+    // Direction relative to where the camera looks.
+    const fx = Math.sin(cameraYaw), fz = Math.cos(cameraYaw);
+    const rx = -Math.cos(cameraYaw), rz = Math.sin(cameraYaw);
+    const dx = (fx * iz + rx * ix) / inputMag;
+    const dz = (fz * iz + rz * ix) / inputMag;
+    const targetYaw = Math.atan2(dx, dz);
+    let diff = targetYaw - playerYaw;
+    while (diff > Math.PI) diff -= Math.PI * 2;
+    while (diff < -Math.PI) diff += Math.PI * 2;
+    playerYaw += diff * Math.min(1, dt * 12);
+  }
+  if (moveSpeedCurrent > 0) {
+    playerMesh.position.x += Math.sin(playerYaw) * moveSpeedCurrent * dt;
+    playerMesh.position.z += Math.cos(playerYaw) * moveSpeedCurrent * dt;
+    resolveObstacleCollisions();
+    const r = Math.hypot(playerMesh.position.x, playerMesh.position.z);
+    if (r > WORLD_RADIUS) {
+      playerMesh.position.x *= WORLD_RADIUS / r;
+      playerMesh.position.z *= WORLD_RADIUS / r;
+    }
+  }
+  playerMesh.rotation.y = playerYaw;
+
+  // Jump & gravity
+  if (!playerOnGround) {
+    playerVelY -= 18 * dt;
+    playerMesh.position.y += playerVelY * dt;
+    if (playerMesh.position.y <= 0) { playerMesh.position.y = 0; playerVelY = 0; playerOnGround = true; }
   }
 
-  const acc = typeof window.getActiveAccount === "function" ? window.getActiveAccount() : null;
-  if (acc) {
-    if (data.kind === "orb") {
-      acc.captureOrbs = (typeof acc.captureOrbs === "number" ? acc.captureOrbs : 3) + 1;
-      if (typeof window.pushRealmChat === "function") {
-        window.pushRealmChat("System", `Gathered ${data.label || "Capture Shrine"} (+1 Capture Orb)!`);
-      }
-    } else {
-      const bonusCoins = 20;
-      acc.coins = (acc.coins || 0) + bonusCoins;
-      if (typeof window.pushRealmChat === "function") {
-        window.pushRealmChat("System", `Gathered ${data.label || "Gold Vein"} (+${bonusCoins} Pet Coins)!`);
-      }
-    }
-    if (typeof window.renderHUD === "function") window.renderHUD();
-    if (typeof window.saveState === "function") window.saveState();
-    if (typeof window.rollPathboundLoot === "function") {
-      window.rollPathboundLoot(data.label || "Resource Node", 1);
-    }
-    if (typeof window.grantActivePetXp === "function") {
-      window.grantActivePetXp(12, "Resource Gathering");
-    }
-   }
+  if (playerHero) playerHero.setLocomotion(moveSpeedCurrent / 5.4);
+
+  // Pet follows
+  const fwdX = Math.sin(playerYaw), fwdZ = Math.cos(playerYaw);
+  const leftX = -Math.cos(playerYaw), leftZ = Math.sin(playerYaw);
+  const desiredPetX = playerMesh.position.x - fwdX * 1.45 + leftX * 0.75;
+  const desiredPetZ = playerMesh.position.z - fwdZ * 1.45 + leftZ * 0.75;
+  const follow = Math.min(1, dt * 4.5);
+  if (petGroup) {
+    const prevX = petGroup.position.x, prevZ = petGroup.position.z;
+    petGroup.position.x += (desiredPetX - prevX) * follow;
+    petGroup.position.z += (desiredPetZ - prevZ) * follow;
+    const step = Math.hypot(petGroup.position.x - prevX, petGroup.position.z - prevZ);
+    petGroup.position.y = step > 0.004 ? Math.abs(Math.sin(worldClock * 9)) * 0.08 : 0;
+    updatePetLimbAnimation(Math.min(1.3, step / (dt * 4)));
+    if (step > 0.004) petGroup.rotation.y = Math.atan2(petGroup.position.x - prevX, petGroup.position.z - prevZ);
+  }
+  if (petRingMesh && petGroup) {
+    petRingMesh.position.x = petGroup.position.x;
+    petRingMesh.position.z = petGroup.position.z;
+  }
+
+  // Camera
+  cameraDist += (targetCameraDist - cameraDist) * Math.min(1, dt * 8);
+  const horiz = Math.cos(cameraPitch) * cameraDist;
+  const vert = Math.sin(cameraPitch) * cameraDist;
+  const lookY = playerMesh.position.y * 0.5 + 1.3;
+  camera.position.set(
+    playerMesh.position.x - Math.sin(cameraYaw) * horiz,
+    lookY + vert,
+    playerMesh.position.z - Math.cos(cameraYaw) * horiz
+  );
+  camera.lookAt(playerMesh.position.x, lookY, playerMesh.position.z);
+
+  if (!blocked) checkInteractions();
+  else updateWorldPrompt("");
 }
 
 function updateAnimatedProps() {
@@ -1632,18 +1420,16 @@ function updateAnimatedProps() {
   animatedProps.forEach(item => {
     if (item.type === "float" && item.mesh) {
       item.mesh.position.y = item.baseY + Math.sin(worldClock * 1.8 + item.phase) * 0.16;
-      item.mesh.rotation.y += 0.025;
+      item.mesh.rotation.y += 0.02;
     } else if (item.type === "flame" && item.mesh) {
-      const flicker = 0.88 + Math.sin(worldClock * 7.5 + item.phase) * 0.18;
-      item.mesh.scale.set(1, flicker, 1);
+      item.mesh.scale.set(1, 0.88 + Math.sin(worldClock * 7.5 + item.phase) * 0.18, 1);
     } else if (item.type === "sway" && Array.isArray(item.blades)) {
       const wind = Math.sin(worldClock * 2.2 + item.phase) * 0.08;
-      item.blades.forEach((b, idx) => {
-        b.rotation.z = wind + Math.sin(idx) * 0.12;
-      });
+      item.blades.forEach((b, idx) => { b.rotation.z = wind + Math.sin(idx) * 0.12; });
+    } else if (item.type === "egg" && item.mesh) {
+      item.mesh.rotation.z = Math.sin(worldClock * 3) * 0.08;
     }
   });
-
   interactiveObjects.forEach(obj => {
     const data = obj.userData || {};
     if (data.type === "resource" && data.nodeMesh && !data.nodeMesh.visible && now >= (data.nextAvailableAt || 0)) {
@@ -1652,192 +1438,317 @@ function updateAnimatedProps() {
   });
 }
 
-function updateLimbAnimation(speedRatio) {
-  if (!playerLimbs) return;
-  const clamped = Math.max(0, Math.min(1.4, speedRatio));
-  const swingAngle = clamped > 0.04 ? Math.sin(worldClock * 4.4) * 0.62 * clamped : 0;
-
-  playerLimbs.leftLegPivot.rotation.x += (swingAngle - playerLimbs.leftLegPivot.rotation.x) * 0.25;
-  playerLimbs.rightLegPivot.rotation.x += (-swingAngle - playerLimbs.rightLegPivot.rotation.x) * 0.25;
-  playerLimbs.leftArmPivot.rotation.x += (-swingAngle * 0.72 - playerLimbs.leftArmPivot.rotation.x) * 0.25;
-  playerLimbs.rightArmPivot.rotation.x += (swingAngle * 0.72 - playerLimbs.rightArmPivot.rotation.x) * 0.25;
-}
-
 function updatePetLimbAnimation(speedRatio) {
   if (!petLimbs) return;
   const clamped = Math.max(0, Math.min(1.4, speedRatio));
-  const stride = clamped > 0.04 ? Math.sin(worldClock * 5.2) * 0.55 * clamped : 0;
-
+  const stride = clamped > 0.04 ? Math.sin(worldClock * 9) * 0.55 * clamped : 0;
   petLimbs.fl.rotation.x += (stride - petLimbs.fl.rotation.x) * 0.25;
   petLimbs.fr.rotation.x += (-stride - petLimbs.fr.rotation.x) * 0.25;
   petLimbs.bl.rotation.x += (-stride - petLimbs.bl.rotation.x) * 0.25;
   petLimbs.br.rotation.x += (stride - petLimbs.br.rotation.x) * 0.25;
 }
 
-function updatePlayer() {
-  if (!playerMesh || !camera) return;
+// ---------- ROAMING WILD CREATURES ----------
+let wildCreatures = [];
 
-  worldClock += 0.04;
-  updateAnimatedProps();
-
-  const modalOpen = Boolean(document.querySelector(".modal:not(.hidden)"));
-  if (modalOpen) {
-    forwardVelocity = 0;
-    strafeVelocity = 0;
-    updateLimbAnimation(0);
-    updatePetLimbAnimation(0);
-    updateWorldPrompt("");
-    return;
+function spawnWildGroup(cx, cz, themeName, count, radius = 4, levelRange = null) {
+  const pool = (GAME_DATA.themes[themeName] || GAME_DATA.themes.fablewood).wildPool;
+  for (let i = 0; i < count; i++) {
+    const template = { ...pool[Math.floor(Math.random() * pool.length)], originTheme: themeName };
+    spawnWildCreature(template, cx, cz, radius, levelRange);
   }
-
-  const maxSpeed = 0.095;
-  const turnSpeed = 0.045;
-
-  const forwardInput =
-    (keysPressed["w"] || keysPressed["arrowup"] ? 1 : 0) -
-    (keysPressed["s"] || keysPressed["arrowdown"] ? 1 : 0) -
-    (window.touchMoveVector ? window.touchMoveVector.y : 0);
-
-  const turnInput =
-    (keysPressed["a"] || keysPressed["arrowleft"] ? 1 : 0) -
-    (keysPressed["d"] || keysPressed["arrowright"] ? 1 : 0);
-
-  const strafeInput =
-    (keysPressed["q"] ? 1 : 0) -
-    (keysPressed["e"] ? 1 : 0) -
-    (window.touchMoveVector ? window.touchMoveVector.x : 0);
-
-  if (turnInput !== 0) {
-    playerYaw += turnInput * turnSpeed;
-  }
-
-  const targetForwardVel = Math.max(-maxSpeed, Math.min(maxSpeed, forwardInput * maxSpeed));
-  const targetStrafeVel = Math.max(-maxSpeed, Math.min(maxSpeed, strafeInput * maxSpeed));
-
-  forwardVelocity += (targetForwardVel - forwardVelocity) * 0.25;
-  strafeVelocity += (targetStrafeVel - strafeVelocity) * 0.25;
-
-  if (Math.abs(forwardVelocity) < 0.001 && targetForwardVel === 0) forwardVelocity = 0;
-  if (Math.abs(strafeVelocity) < 0.001 && targetStrafeVel === 0) strafeVelocity = 0;
-
-  playerMesh.position.y = 0;
-  playerMesh.rotation.y = playerYaw;
-
-  const moveMag = Math.hypot(forwardVelocity, strafeVelocity);
-  const speedRatio = moveMag / maxSpeed;
-  updateLimbAnimation(speedRatio);
-
-  const fwdX = Math.sin(playerYaw);
-  const fwdZ = Math.cos(playerYaw);
-  const leftX = -Math.cos(playerYaw);
-  const leftZ = Math.sin(playerYaw);
-
-  if (forwardVelocity !== 0 || strafeVelocity !== 0) {
-    playerMesh.position.x += fwdX * forwardVelocity + leftX * strafeVelocity;
-    playerMesh.position.z += fwdZ * forwardVelocity + leftZ * strafeVelocity;
-    resolveObstacleCollisions();
-  }
-
-  const desiredPetX = playerMesh.position.x - fwdX * 1.45 + leftX * 0.65;
-  const desiredPetZ = playerMesh.position.z - fwdZ * 1.45 + leftZ * 0.65;
-
-  if (petGroup) {
-    const prevX = petGroup.position.x;
-    const prevZ = petGroup.position.z;
-    petGroup.position.x += (desiredPetX - petGroup.position.x) * 0.09;
-    petGroup.position.z += (desiredPetZ - petGroup.position.z) * 0.09;
-    petGroup.position.y = 0;
-
-    const petStepDist = Math.hypot(petGroup.position.x - prevX, petGroup.position.z - prevZ);
-    updatePetLimbAnimation(Math.min(1.3, petStepDist / 0.065));
-
-    const moveDx = petGroup.position.x - prevX;
-    const moveDz = petGroup.position.z - prevZ;
-    if (moveDx * moveDx + moveDz * moveDz > 0.00004) {
-      const targetPetYaw = Math.atan2(moveDx, moveDz);
-      petGroup.rotation.y = targetPetYaw;
-    }
-  }
-
-  if (petRingMesh) {
-    petRingMesh.position.x += (desiredPetX - petRingMesh.position.x) * 0.09;
-    petRingMesh.position.z += (desiredPetZ - petRingMesh.position.z) * 0.09;
-    petRingMesh.position.y = 0.02;
-  }
-
-  cameraDist += (targetCameraDist - cameraDist) * 0.18;
-  const totalYaw = playerYaw + cameraOrbitYaw;
-  const horizDist = Math.cos(cameraPitch) * cameraDist;
-  const vertDist = Math.sin(cameraPitch) * cameraDist;
-
-  const camX = playerMesh.position.x - Math.sin(totalYaw) * horizDist;
-  const camZ = playerMesh.position.z - Math.cos(totalYaw) * horizDist;
-  camera.position.set(camX, playerMesh.position.y + 0.8 + vertDist, camZ);
-  camera.lookAt(playerMesh.position.x, playerMesh.position.y + 0.8, playerMesh.position.z);
-
-  checkInteractions(false);
 }
 
-function checkInteractions(manualTrigger = false) {
-  if (!playerMesh) return;
-  const modalOpen = Boolean(document.querySelector(".modal:not(.hidden)"));
-  if (modalOpen) {
-    updateWorldPrompt("");
-    return;
-  }
+function spawnWildCreature(template, cx, cz, radius, levelRange) {
+  const saved = petLimbs;
+  const mesh = createSculptedPetMesh({ name: template.species, role: template.role, art: template.art });
+  const limbs = petLimbs;
+  petLimbs = saved;
+  mesh.scale.multiplyScalar(0.9);
+  const a = Math.random() * Math.PI * 2, r = Math.random() * radius;
+  mesh.position.set(cx + Math.cos(a) * r, 0, cz + Math.sin(a) * r);
+  propsGroup.add(mesh);
+  const creature = {
+    mesh, limbs, template, home: { x: cx, z: cz }, radius, levelRange,
+    target: null, waitUntil: Date.now() + Math.random() * 3000, alive: true, phase: Math.random() * 10
+  };
+  mesh.userData = { type: "wild", creature, label: template.species };
+  interactiveObjects.push(mesh);
+  wildCreatures.push(creature);
+  return creature;
+}
 
-  let nearInteractable = false;
-  let activePromptText = "";
+function updateWildCreatures(dt) {
+  const now = Date.now();
+  wildCreatures.forEach(c => {
+    if (!c.alive) return;
+    const m = c.mesh;
+    let moving = false;
+    if (!c.target && now > c.waitUntil) {
+      const a = Math.random() * Math.PI * 2, r = Math.random() * c.radius;
+      c.target = { x: c.home.x + Math.cos(a) * r, z: c.home.z + Math.sin(a) * r };
+    }
+    if (c.target) {
+      const dx = c.target.x - m.position.x, dz = c.target.z - m.position.z;
+      const d = Math.hypot(dx, dz);
+      if (d < 0.1) { c.target = null; c.waitUntil = now + 1500 + Math.random() * 3500; }
+      else {
+        const sp = 1.1 * dt;
+        m.position.x += (dx / d) * Math.min(sp, d);
+        m.position.z += (dz / d) * Math.min(sp, d);
+        m.rotation.y = Math.atan2(dx, dz);
+        moving = true;
+      }
+    }
+    m.position.y = moving ? Math.abs(Math.sin(worldClock * 8 + c.phase)) * 0.06 : 0;
+    if (c.limbs) {
+      const stride = moving ? Math.sin(worldClock * 8 + c.phase) * 0.5 : 0;
+      c.limbs.fl.rotation.x = stride; c.limbs.br.rotation.x = stride;
+      c.limbs.fr.rotation.x = -stride; c.limbs.bl.rotation.x = -stride;
+    }
+  });
+}
+
+function wildLevelFor(creature) {
+  const pet = getActivePet();
+  if (creature.levelRange) {
+    const [lo, hi] = creature.levelRange;
+    return lo + Math.floor(Math.random() * (hi - lo + 1));
+  }
+  return Math.max(1, (pet ? pet.level : 1) + Math.floor(Math.random() * 3) - 1);
+}
+
+let activeWildCreature = null;
+window.onWildBattleEnded = function (outcome) {
+  battleCooldownUntil = Date.now() + 2500;
+  const c = activeWildCreature;
+  activeWildCreature = null;
+  if (c && (outcome === "won" || outcome === "captured")) {
+    c.alive = false;
+    c.mesh.visible = false;
+    const idx = interactiveObjects.indexOf(c.mesh);
+    if (idx >= 0) interactiveObjects.splice(idx, 1);
+    setTimeout(() => {
+      if (!propsGroup || !propsGroup.children.includes(c.mesh)) return;
+      const a = Math.random() * Math.PI * 2;
+      c.mesh.position.set(c.home.x + Math.cos(a) * c.radius, 0, c.home.z + Math.sin(a) * c.radius);
+      c.alive = true;
+      c.mesh.visible = true;
+      interactiveObjects.push(c.mesh);
+    }, 25000);
+  }
+  if (playerHero && outcome !== "fled") playerHero.play(outcome === "lost" ? "hit" : "cheer");
+  if (window.Onboarding) Onboarding.onBattle(outcome);
+};
+
+window.setBattleCooldown = function (ms = 4000) {
+  battleCooldownUntil = Date.now() + ms;
+};
+
+// ---------- GATHERING ----------
+function gatherResourceNode(obj) {
+  const now = Date.now();
+  const data = obj.userData || {};
+  if (data.nextAvailableAt && now < data.nextAvailableAt) return;
+  if (playerHero && playerHero.busy) return;
+  const acc = getActiveAccount();
+  const char = getActiveChar();
+  if (!acc || !char) return;
+
+  facePlayerToward(obj.position);
+  actionLockUntil = now + 1100;
+  moveSpeedCurrent = 0;
+  if (playerHero) playerHero.play(data.kind === "orb" ? "pickup" : "gather");
+
+  setTimeout(() => {
+    const t = char.talents || {};
+    const quick = 1 - 0.25 * (t.ar_quick || 0);
+    data.nextAvailableAt = Date.now() + 15000 * Math.max(0.4, quick);
+    if (data.nodeMesh) data.nodeMesh.visible = false;
+
+    const times = (t.ar_luck && Math.random() < 0.15) ? 2 : 1;
+    for (let i = 0; i < times; i++) {
+      if (data.kind === "orb") {
+        acc.captureOrbs += 1;
+        showPathboundToast("🔮 +1 Capture Orb", `Gathered from ${data.label}.`, "#38bdf8");
+      } else {
+        let coins = 20;
+        if (char.charClass === "Artisan") coins *= 1.5;
+        coins = Math.round(coins * (1 + 0.2 * (t.ar_gather || 0)));
+        acc.coins += coins;
+        showPathboundToast(`🪙 +${coins} Pet Coins`, `Gathered from ${data.label}.`, "#facc15");
+      }
+    }
+    if (times > 1) showPathboundToast("🍀 Lucky Strike!", "You gathered twice!", "#4ade80");
+
+    const bonusChance = (char.charClass === "Ranger" ? 0.25 : 0) + 0.1 * (t.rn_eye || 0);
+    if (Math.random() < 0.35 + bonusChance) window.rollPathboundLoot(data.label || "Resource Node", 1);
+    if (getActivePet()) window.grantActivePetXp(10, "Gathering");
+    saveState();
+    if (window.Onboarding) Onboarding.onGather(data);
+  }, 650);
+}
+
+// ---------- INTERACTIONS ----------
+function checkInteractions() {
+  if (!playerMesh) return;
   const interactBtn = document.getElementById("btn-touch-interact");
   const now = Date.now();
-  const pressedInteract = keysPressed["f"] || window.triggeredInteract || manualTrigger;
+  const pressed = keysPressed["f"] || keysPressed["e"] || window.triggeredInteract;
 
+  let best = null, bestDist = Infinity;
   for (const obj of interactiveObjects) {
-    const dist = playerMesh.position.distanceTo(obj.position);
     const data = obj.userData || {};
-
-    if (data.type === "resource") {
-      const available = !data.nextAvailableAt || now >= data.nextAvailableAt;
-      if (dist < 2.6 && available) {
-        nearInteractable = true;
-        activePromptText = `[F] Gather ${data.label || "Resource"}`;
-        if (interactBtn) interactBtn.classList.remove("hidden");
-        if (pressedInteract) {
-          window.triggeredInteract = false;
-          keysPressed["f"] = false;
-          gatherResourceNode(obj);
-          break;
-        }
-      }
-    } else if (dist < 2.4) {
-      nearInteractable = true;
-      const onCooldown = now < battleCooldownUntil;
-      activePromptText = onCooldown
-        ? `${data.label || "Beast Trial"} (Safe cooldown...)`
-        : `[F] or Step In: ${data.label || "Beast Trial"}`;
-      if (interactBtn) interactBtn.classList.remove("hidden");
-
-      const steppedIntoWildZone = dist < 1.85 && !onCooldown;
-      if (steppedIntoWildZone || (pressedInteract && !onCooldown)) {
-        window.triggeredInteract = false;
-        triggerEncounter(data.label);
-        break;
-      }
+    const range = data.type === "npc" ? 2.8 : data.type === "wild" ? 2.4 : 2.6;
+    const dist = Math.hypot(playerMesh.position.x - obj.position.x, playerMesh.position.z - obj.position.z);
+    if (dist < range && dist < bestDist) {
+      if (data.type === "resource" && data.nextAvailableAt && now < data.nextAvailableAt) continue;
+      best = obj; bestDist = dist;
     }
   }
 
-  updateWorldPrompt(activePromptText);
-  if (!nearInteractable && interactBtn) {
-    interactBtn.classList.add("hidden");
+  let prompt = "";
+  if (best) {
+    const data = best.userData;
+    const key = "[F]";
+    if (data.type === "resource") prompt = `${key} Gather ${data.label}`;
+    else if (data.type === "wild") {
+      if (!getActivePet()) prompt = "You need a pet to battle — find your egg first!";
+      else if (now < battleCooldownUntil) prompt = `${data.label} (catching your breath...)`;
+      else prompt = `${key} Battle wild ${data.label}`;
+    } else if (window.Onboarding) prompt = Onboarding.promptFor(best) || "";
+    else prompt = `${key} ${data.label || "Interact"}`;
   }
+  updateWorldPrompt(prompt);
+  if (interactBtn) interactBtn.classList.toggle("hidden", !best);
+
+  if (pressed && best) {
+    keysPressed["f"] = false; keysPressed["e"] = false;
+    window.triggeredInteract = false;
+    const data = best.userData;
+    if (data.type === "resource") gatherResourceNode(best);
+    else if (data.type === "wild") {
+      if (getActivePet() && now >= battleCooldownUntil && typeof window.startWildBattle === "function") {
+        clearMovementInputs();
+        activeWildCreature = data.creature;
+        facePlayerToward(best.position);
+        const zone = GAME_DATA.themes[(getActiveChar() || {}).theme] || {};
+        window.startWildBattle(zone.name ? zone.name.split(" (")[0] : "the Wilds", data.creature.template, wildLevelFor(data.creature));
+      }
+    } else if (window.Onboarding) Onboarding.interact(best);
+  } else if (pressed) {
+    keysPressed["f"] = false; keysPressed["e"] = false;
+    window.triggeredInteract = false;
+  }
+}
+
+// ---------- NPCS & TUTORIAL PROPS ----------
+let npcHeroes = [];
+
+function createNpc(x, z, appearance, label, id, faceYaw = 0) {
+  const hero = HeroModels.create(appearance);
+  hero.group.position.set(x, 0, z);
+  hero.group.rotation.y = faceYaw;
+  hero.group.userData = { type: "npc", id, label };
+  propsGroup.add(hero.group);
+  interactiveObjects.push(hero.group);
+  addCollider(x, z, 0.5);
+  npcHeroes.push(hero);
+
+  const tag = createSignBoardSprite(label, "#1e293b", "#facc15", "#fde047");
+  if (tag) { tag.position.set(0, 2.45, 0); tag.scale.multiplyScalar(0.7); hero.group.add(tag); }
+  return hero;
+}
+
+function createHatcheryNest(x, z) {
+  const group = new THREE.Group();
+  const twig = new THREE.Mesh(new THREE.TorusGeometry(0.62, 0.2, 8, 18), new THREE.MeshStandardMaterial({ color: 0x8b5a2b, roughness: 0.95 }));
+  twig.rotation.x = Math.PI / 2; twig.position.y = 0.2;
+  group.add(twig);
+  const straw = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.45, 0.18, 14), new THREE.MeshStandardMaterial({ color: 0xd6b26e, roughness: 1 }));
+  straw.position.y = 0.12;
+  group.add(straw);
+
+  const egg = new THREE.Group();
+  const shell = new THREE.Mesh(new THREE.SphereGeometry(0.34, 20, 16), new THREE.MeshStandardMaterial({ color: 0xfff7e0, roughness: 0.5, emissive: 0xfacc15, emissiveIntensity: 0.12 }));
+  shell.scale.set(1, 1.3, 1);
+  egg.add(shell);
+  [[0.2, 0.15, 0.22], [-0.18, 0.05, 0.25], [0.05, -0.12, 0.31], [-0.1, 0.28, 0.15]].forEach(([sx, sy, sz]) => {
+    const spot = new THREE.Mesh(new THREE.SphereGeometry(0.07, 8, 8), new THREE.MeshStandardMaterial({ color: 0x38bdf8 }));
+    spot.position.set(sx, sy, sz);
+    egg.add(spot);
+  });
+  egg.position.y = 0.6;
+  group.add(egg);
+
+  const glow = new THREE.Mesh(new THREE.RingGeometry(0.8, 1.0, 28), new THREE.MeshBasicMaterial({ color: 0xfacc15, side: THREE.DoubleSide, transparent: true, opacity: 0.5 }));
+  glow.rotation.x = -Math.PI / 2; glow.position.y = 0.02;
+  group.add(glow);
+
+  group.position.set(x, 0, z);
+  group.userData = { type: "nest", label: "Hatchery Nest", egg };
+  propsGroup.add(group);
+  interactiveObjects.push(group);
+  addCollider(x, z, 0.7);
+  animatedProps.push({ type: "egg", mesh: egg });
+  return group;
+}
+
+function createPathStone(x, z) {
+  const group = new THREE.Group();
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.3, 0.3, 8), new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.9 }));
+  base.position.y = 0.15;
+  group.add(base);
+  const stone = new THREE.Mesh(new THREE.OctahedronGeometry(0.7, 0), new THREE.MeshStandardMaterial({ color: 0xa78bfa, emissive: 0x7c3aed, emissiveIntensity: 0.55, roughness: 0.3, metalness: 0.3 }));
+  stone.scale.set(0.8, 1.5, 0.8);
+  stone.position.y = 1.6;
+  group.add(stone);
+  group.position.set(x, 0, z);
+  group.userData = { type: "pathstone", label: "Path Stone" };
+  propsGroup.add(group);
+  interactiveObjects.push(group);
+  addCollider(x, z, 1.2);
+  animatedProps.push({ type: "float", mesh: stone, baseY: 1.6, phase: 0 });
+  return group;
+}
+
+function buildTutorialMeadow() {
+  [[-12, -10], [12, -10], [-15, 0], [15, 1], [-13, 10], [13, 11], [-6, -16], [6, -16], [0, 17], [-18, -6], [18, -5], [-9, 15], [9, 16]]
+    .forEach(([x, z]) => createTree(x, 0, z));
+  [[-4, -2.5], [5, 1], [-9, -3], [9.5, -8], [3, 10], [-3, 12]].forEach(([x, z]) => createBush(x, 0, z));
+  createFlowerPatch(-2.8, 0, 2.2, 0xf43f5e);
+  createFlowerPatch(3.4, 0, -1.8, 0xfacc15);
+  createFlowerPatch(-5.5, 0, 6.5, 0x38bdf8);
+  createFlowerPatch(6.5, 0, 8.5, 0xa78bfa);
+  createMushroomCluster(-3.8, 0, -8.5, 0xef4444);
+  createMushroomCluster(4.6, 0, -9.5, 0x38bdf8);
+  createRock(-10, 0, 5);
+  createRock(10.5, 0, -2);
+
+  createNpc(0, -5, { look: "Mage", headgear: true, cape: true, gear: "staff", tint: "#ffffff" }, "Elder Wren", "elder", 0);
+  const nest = createHatcheryNest(-6, -8);
+  const stone = createPathStone(0, -13);
+
+  createResourceNode(6, 0, -4, "gold", "Sun Crystal");
+  createResourceNode(9, 0, 5, "gold", "Meadow Gem");
+  createResourceNode(-9, 0, 1.5, "orb", "Glimmer Shrine");
+
+  createWorldSignpost(-4.2, 0, -7.2, "HATCHERY", 0xfacc15, "#422006", "#facc15");
+  createWorldSignpost(2.4, 0, -12.2, "PATH STONE", 0xa78bfa, "#2e1065", "#a78bfa");
+  createWorldSignpost(-4.5, 0, 6.8, "PRACTICE MEADOW", 0x4ade80, "#052e16", "#4ade80");
+  createWorldSignpost(4.5, 0, -2.8, "SUN CRYSTAL", 0xeab308, "#422006", "#facc15");
+
+  spawnWildGroup(-8, 10, "meadow", 3, 3.2, [1, 2]);
+  window.tutorialRefs = { nest, stone };
 }
 
 function animate() {
   requestAnimationFrame(animate);
-  updatePlayer();
-  if (renderer && scene && camera) {
-    renderer.render(scene, camera);
-  }
+  const dt = Math.min(0.05, gameClock.getDelta());
+  updatePlayer(dt);
+  if (playerHero) playerHero.update(dt);
+  npcHeroes.forEach(h => h.update(dt));
+  if (renderer && scene && camera) renderer.render(scene, camera);
 }
 
 window.addEventListener("resize", () => {
@@ -1867,6 +1778,13 @@ function renderCharacterSlots() {
   if (!acc || !list) return;
   list.innerHTML = "";
 
+  const lookBtn = document.createElement("button");
+  lookBtn.className = "btn-action";
+  lookBtn.style.cssText = "grid-column:1/-1;margin-bottom:6px;";
+  lookBtn.textContent = "🎨 Change My Look";
+  lookBtn.onclick = () => { document.getElementById("modal-chars").classList.add("hidden"); Creator.open({ mode: "edit" }); };
+  list.appendChild(lookBtn);
+
   for (let i = 0; i < 3; i++) {
     const isUnlocked = i < acc.unlockedSlots;
     const char = acc.characters[i];
@@ -1894,6 +1812,7 @@ function renderCharacterSlots() {
 window.switchCharacterSlot = function(index) {
   const acc = getActiveAccount();
   if (!acc.characters[index]) {
+    if (!acc.isGM && acc.onboarding.stage !== "done") { alert("Choose your Path first to unlock extra character slots!"); return; }
     const altTheme = acc.isGM ? "citadel" : (acc.characters[0].theme === "fablewood" ? "starlight" : "fablewood");
     acc.characters[index] = createCharacter(index, acc.displayName + " (Alt)", altTheme, "Merchant", acc.pets[0].uid);
   }

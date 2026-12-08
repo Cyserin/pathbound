@@ -6,7 +6,7 @@
   <title>Pathbound — 3D Critter &amp; Chore Realm</title>
   <link rel="stylesheet" href="css/style.css" />
 </head>
-<body class="theme-fablewood">
+<body class="theme-meadow no-hud">
 
   <!-- TOP HUD BAR -->
   <header id="top-hud" class="hud-bar">
@@ -75,26 +75,88 @@
   <div id="profile-screen" class="overlay-screen">
     <div class="profile-box">
       <h1>Welcome to Pathbound</h1>
-      <p class="subtitle">Free roam anytime • Chores earn bonus loot &amp; monthly allowance</p>
-      <div class="profile-grid">
-        <button class="profile-card" data-profile="daughter">
-          <span class="p-icon">🦊</span>
-          <h3>Daughter</h3>
-          <small>Fablewood / Starlight</small>
-        </button>
-        <button class="profile-card" data-profile="son">
-          <span class="p-icon">🤖</span>
-          <h3>Son</h3>
-          <small>Starlight / Fablewood</small>
-        </button>
-        <button class="profile-card gm-card hidden" data-profile="parent">
-          <span class="p-icon">⚔️</span>
-          <h3>Dad (GM / Dev)</h3>
-          <small>Citadel of Valor • Sandbox</small>
-        </button>
+      <p class="subtitle">Who's playing?</p>
+      <div class="profile-grid"></div>
+      <p class="profile-loading">Loading your realm…</p>
+    </div>
+  </div>
+
+  <!-- CHARACTER CREATOR -->
+  <div id="creator-screen" class="overlay-screen creator hidden">
+    <div class="creator-box">
+      <div class="creator-preview">
+        <canvas id="creator-canvas"></canvas>
+        <small class="creator-drag-hint">Drag to spin</small>
+      </div>
+      <div class="creator-options">
+        <h1 id="creator-title">Create Your Adventurer</h1>
+        <div id="creator-name-row" class="creator-section">
+          <label for="creator-name">Name</label>
+          <input id="creator-name" type="text" maxlength="18" placeholder="Your hero's name" autocomplete="off" />
+        </div>
+        <div id="creator-class-row" class="creator-section">
+          <label>Class</label>
+          <div id="creator-classes" class="class-grid"></div>
+        </div>
+        <div class="creator-section">
+          <label>Outfit</label>
+          <div id="creator-looks" class="chip-row"></div>
+        </div>
+        <div class="creator-section">
+          <label>In Hand</label>
+          <div id="creator-gear" class="chip-row"></div>
+        </div>
+        <div class="creator-section">
+          <label>Extras</label>
+          <div id="creator-toggles" class="chip-row"></div>
+        </div>
+        <div class="creator-section">
+          <label>Outfit Color</label>
+          <div id="creator-tints" class="chip-row"></div>
+        </div>
+        <div class="creator-actions">
+          <button id="creator-cancel" class="btn-pill hidden">Cancel</button>
+          <button id="creator-confirm" class="btn-action big">Begin Adventure ➜</button>
+        </div>
       </div>
     </div>
   </div>
+
+  <!-- TUTORIAL QUEST TRACKER, DIALOG, HATCH, PATH -->
+  <div id="quest-tracker" class="quest-tracker hidden"></div>
+
+  <div id="dialog-box" class="dialog-box hidden">
+    <div id="dialog-speaker" class="dialog-speaker"></div>
+    <div id="dialog-text" class="dialog-text"></div>
+    <button id="dialog-next" class="btn-action">Next ▶</button>
+  </div>
+
+  <div id="hatch-overlay" class="overlay-screen hatch hidden" data-phase="wobble">
+    <div class="hatch-box">
+      <h2 id="hatch-title">Your egg is hatching...</h2>
+      <div class="hatch-stage">
+        <div class="hatch-egg">🥚</div>
+        <div class="hatch-burst"></div>
+        <div class="hatch-baby">🐣</div>
+      </div>
+      <div id="hatch-name-row" class="hatch-name-row hidden">
+        <label for="hatch-name">Give your Hatchling a name:</label>
+        <input id="hatch-name" type="text" maxlength="16" placeholder="Sprout" autocomplete="off" />
+        <button id="hatch-confirm" class="btn-action big">Welcome them! 💛</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="path-modal" class="modal hidden">
+    <div class="modal-content wide">
+      <div class="modal-header">
+        <h2 id="path-modal-title">🔮 Choose Your Path</h2>
+        <button id="path-close" class="close-modal-x">✕</button>
+      </div>
+      <div id="path-modal-body"></div>
+    </div>
+  </div>
+  <div id="path-flash" class="path-flash hidden"></div>
 
   <!-- MODAL: CHARACTER SLOTS & PATHS -->
   <div id="modal-chars" class="modal hidden">
@@ -236,6 +298,15 @@
           <button id="btn-gm-rift" class="btn-small">Toggle Crossover Rift</button>
           <button id="btn-gm-reset-chores" class="btn-small">Reset Today's Chores (Both Kids)</button>
           <button id="btn-gm-clear-quests" class="btn-small">Clear Finished Bonus Quests</button>
+          <hr />
+          <h3>🧪 Testing</h3>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+            <select id="gm-reset-kid-select">
+              <option value="daughter">Daughter</option>
+              <option value="son">Son</option>
+            </select>
+            <button id="btn-gm-reset-kid" class="btn-small">Reset to New Player</button>
+          </div>
         </div>
       </div>
     </div>
@@ -244,12 +315,18 @@
   <!-- PRINT-ONLY MONTHLY ALLOWANCE STATEMENT -->
   <section id="print-statement-area" class="print-only"></section>
 
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="js/vendor/three.min.js"></script>
+  <script src="js/vendor/GLTFLoader.js"></script>
+  <script src="js/vendor/SkeletonUtils.js"></script>
+  <script src="js/config.js"></script>
   <script src="js/data.js"></script>
+  <script src="js/hero.js"></script>
   <script src="js/state.js"></script>
   <script src="js/loops.js"></script>
   <script src="js/world3d.js"></script>
   <script src="js/combat.js"></script>
   <script src="js/ui.js"></script>
+  <script src="js/creator.js"></script>
+  <script src="js/onboarding.js"></script>
 </body>
 </html>

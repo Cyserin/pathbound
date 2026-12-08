@@ -31,7 +31,7 @@ function computePlayerCombatStats(char, pet) {
     maxHp,
     atk: Math.round(pet.atk * atkMult + char.level),
     critChance: 0.05 + 0.25 * rank(pet, "ml_crit"),
-    heavyMult: 1.75 * (1 + 0.15 * rank(char, "tk_overdrive")),
+    heavyMult: 1.75 * (1 + 0.15 * rank(char, "rn_focus")),
     healAmt: Math.round(maxHp * 0.3 * (1 + 0.20 * rank(pet, "hl_mend"))),
     regen: rank(pet, "hl_regen") ? Math.round(maxHp * 0.1) : 0,
     guardAmt: Math.round(maxHp * 0.3),
@@ -51,18 +51,18 @@ function pickWildCreature(char) {
   return { ...pool[Math.floor(Math.random() * pool.length)], originTheme: theme };
 }
 
-window.startWildBattle = function (zoneLabel) {
+window.startWildBattle = function (zoneLabel, forcedTemplate, forcedLevel) {
   clearAiTimer();
   const acc = getActiveAccount();
   const char = getActiveChar();
   const pet = getActivePet();
   if (!acc || !char || !pet) return;
 
-  const template = pickWildCreature(char);
+  const template = forcedTemplate ? { ...forcedTemplate } : pickWildCreature(char);
   const isNewSpecies = !acc.seenCreatures.includes(template.species) && !acc.pets.some(p => p.species === template.species);
   if (!acc.seenCreatures.includes(template.species)) acc.seenCreatures.push(template.species);
 
-  const enemyLevel = Math.max(1, pet.level + Math.floor(Math.random() * 3) - 1);
+  const enemyLevel = forcedLevel || Math.max(1, pet.level + Math.floor(Math.random() * 3) - 1);
   const base = petStatsForLevel(template.role, enemyLevel);
   const enemyMaxHp = Math.round(base.maxHp * 0.8);
   const player = computePlayerCombatStats(char, pet);
@@ -237,7 +237,7 @@ window.playerBattleAction = function (type, isAi = false) {
       const reward = Progression.battleVictory(acc, { name: b.enemyName, level: b.enemyLevel });
       b.log = `🎉 Captured ${b.enemyName}! It joined your Pet Sanctuary. +${reward.coins} coins, +${reward.xp} XP.`;
       renderBattleModal();
-      return finishBattleAfterDelay(true);
+      return finishBattleAfterDelay("captured");
     }
     b.log = `The ${b.enemyName} broke free from the orb!`;
     saveState();
@@ -280,7 +280,7 @@ window.playerBattleAction = function (type, isAi = false) {
     const reward = Progression.battleVictory(acc, { name: b.enemyName, level: b.enemyLevel });
     b.log += ` Victory! +${reward.coins} Pet Coins & +${reward.xp} XP!`;
     renderBattleModal();
-    return finishBattleAfterDelay(true);
+    return finishBattleAfterDelay("won");
   }
   enemyTurn(pet);
 };
@@ -319,29 +319,28 @@ function enemyTurn(pet) {
       b.over = true;
       b.log += ` ${pet.name} is worn out and retreats to rest. Try again soon!`;
       renderBattleModal();
-      return finishBattleAfterDelay(false);
+      return finishBattleAfterDelay("lost");
     }
     renderBattleModal();
     scheduleAutonomousTurn();
   }, 560);
 }
 
-function finishBattleAfterDelay(won) {
+function finishBattleAfterDelay(outcome) {
   clearAiTimer();
-  if (typeof window.setBattleCooldown === "function") window.setBattleCooldown(4000);
   setTimeout(() => {
     document.getElementById("modal-battle").classList.add("hidden");
     activeBattle = null;
-    if (typeof window.buildThemeWorld === "function") window.buildThemeWorld();
+    if (window.onWildBattleEnded) window.onWildBattleEnded(outcome);
     if (window.refreshPathboundLoops) window.refreshPathboundLoops();
-  }, won ? 1800 : 1600);
+  }, 1800);
 }
 
 window.fleeBattle = function () {
   clearAiTimer();
   activeBattle = null;
-  if (typeof window.setBattleCooldown === "function") window.setBattleCooldown(4000);
   document.getElementById("modal-battle").classList.add("hidden");
+  if (window.onWildBattleEnded) window.onWildBattleEnded("fled");
 };
 
 document.getElementById("btn-battle-run").addEventListener("click", e => {

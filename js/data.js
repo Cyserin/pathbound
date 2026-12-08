@@ -54,6 +54,20 @@ const GAME_DATA = {
         { species: "Chrono Jelly", role: "Healer", art: "🪼" }
       ]
     },
+    meadow: {
+      id: "meadow",
+      name: "Hatchling Meadow (Tutorial)",
+      gmOnly: false,
+      skyColor: 0xa5d8ff,
+      groundColor: 0x5a9e4b,
+      accentHex: "#facc15",
+      starterPets: [{ species: "Hatchling", role: "Melee", art: "🐣" }],
+      wildPool: [
+        { species: "Puffball Bunny", role: "Healer", art: "🐰" },
+        { species: "Pebble Turtle", role: "Tank", art: "🐢" },
+        { species: "Dandelion Mouse", role: "Melee", art: "🐭" }
+      ]
+    },
     citadel: {
       id: "citadel",
       name: "Citadel of Valor (GM Exclusive)",
@@ -75,35 +89,115 @@ const GAME_DATA = {
     }
   },
 
+  // Trainer classes. Pets do the fighting; your class shapes HOW you adventure.
   characterClasses: {
     Beastmaster: {
-      name: "Beastmaster",
-      desc: "+15% Pet Combat Stats & higher wild capture rate",
+      name: "Beastmaster", icon: "🐾", suggestedLook: "Barbarian",
+      desc: "Pets hit harder and are easier to capture.",
+      perks: ["+15% pet HP & damage", "+10% capture chance"],
       talents: [
-        { id: "bm_bond", name: "Primal Bond", max: 3, desc: "+10% Pet Damage & HP per rank" },
-        { id: "bm_tame", name: "Master Tracker", max: 3, desc: "+15% Wild Capture Chance per rank" },
-        { id: "bm_pack", name: "Pack Leader", max: 1, desc: "Unlocks dual-pet synergy aura" }
+        { id: "bm_bond", name: "Primal Bond", max: 3, desc: "+10% pet damage & HP per rank" },
+        { id: "bm_tame", name: "Master Tracker", max: 3, desc: "+15% capture chance per rank" },
+        { id: "bm_pack", name: "Pack Leader", max: 1, desc: "Pets earn +25% XP" }
+      ]
+    },
+    Ranger: {
+      name: "Ranger", icon: "🏹", suggestedLook: "Rogue_Hooded",
+      desc: "Fast explorer who finds extra treasure.",
+      perks: ["+15% movement speed", "25% chance of bonus loot when gathering"],
+      talents: [
+        { id: "rn_stride", name: "Fleet Foot", max: 3, desc: "+8% movement speed per rank" },
+        { id: "rn_eye", name: "Keen Eye", max: 3, desc: "+10% bonus loot chance per rank" },
+        { id: "rn_focus", name: "Steady Aim", max: 2, desc: "+15% Heavy Strike damage per rank" }
+      ]
+    },
+    Artisan: {
+      name: "Artisan", icon: "⛏️", suggestedLook: "Knight",
+      desc: "Master gatherer — more coins from every node.",
+      perks: ["+50% coins from gathering", "Nodes come back faster"],
+      talents: [
+        { id: "ar_gather", name: "Prospector", max: 3, desc: "+20% gathering coins per rank" },
+        { id: "ar_quick", name: "Quick Hands", max: 2, desc: "Nodes respawn 25% faster per rank" },
+        { id: "ar_luck", name: "Lucky Strike", max: 1, desc: "15% chance to gather twice" }
       ]
     },
     Merchant: {
-      name: "Merchant",
-      desc: "+25% Pet Coins from chores & battles + shop discounts",
+      name: "Merchant", icon: "🪙", suggestedLook: "Mage",
+      desc: "Earns more Pet Coins and gets shop discounts.",
+      perks: ["+25% coins from chores & battles", "-10% shop prices"],
       talents: [
         { id: "mc_greed", name: "Golden Ledger", max: 3, desc: "+15% Pet Coins earned per rank" },
-        { id: "mc_haggle", name: "Savvy Trader", max: 2, desc: "-10% Shop & Egg prices per rank" },
-        { id: "mc_jackpot", name: "Treasure Trove", max: 1, desc: "15% chance for double battle drops" }
-      ]
-    },
-    Tinkerer: {
-      name: "Tinkerer",
-      desc: "+30% Offline Idle speed & 1-piece Set Bonus activation",
-      talents: [
-        { id: "tk_idle", name: "Clockwork Engine", max: 3, desc: "+20% Offline Idle speed per rank" },
-        { id: "tk_set", name: "Set Synergy", max: 1, desc: "2-Piece Set Bonuses activate with 1 piece" },
-        { id: "tk_overdrive", name: "Aether Overdrive", max: 2, desc: "+15% Special Skill damage per rank" }
+        { id: "mc_haggle", name: "Savvy Trader", max: 2, desc: "-10% shop prices per rank" },
+        { id: "mc_jackpot", name: "Treasure Trove", max: 1, desc: "15% chance for double battle loot" }
       ]
     }
   },
+
+  // Character looks (KayKit Adventurers, CC0). Mesh names come from the .glb files.
+  looks: {
+    Knight: {
+      label: "Knight", headgear: ["Knight_Helmet"], cape: ["Knight_Cape"],
+      gear: {
+        none: { label: "Empty hands", meshes: [] },
+        sword: { label: "Sword", meshes: ["1H_Sword"] },
+        swordShield: { label: "Sword & Shield", meshes: ["1H_Sword", "Round_Shield"] },
+        greatsword: { label: "Great Sword", meshes: ["2H_Sword"] }
+      }
+    },
+    Barbarian: {
+      label: "Barbarian", headgear: ["Barbarian_Hat"], cape: ["Barbarian_Cape"],
+      gear: {
+        none: { label: "Empty hands", meshes: [] },
+        axe: { label: "Axe", meshes: ["1H_Axe"] },
+        axeShield: { label: "Axe & Shield", meshes: ["1H_Axe", "Barbarian_Round_Shield"] },
+        greataxe: { label: "Great Axe", meshes: ["2H_Axe"] },
+        mug: { label: "Root Beer Mug", meshes: ["Mug"] }
+      }
+    },
+    Mage: {
+      label: "Mage", headgear: ["Mage_Hat"], cape: ["Mage_Cape"],
+      gear: {
+        none: { label: "Empty hands", meshes: [] },
+        wand: { label: "Wand", meshes: ["1H_Wand"] },
+        staff: { label: "Staff", meshes: ["2H_Staff"] },
+        book: { label: "Spellbook", meshes: ["Spellbook"] }
+      }
+    },
+    Rogue: {
+      label: "Rogue", headgear: [], cape: ["Rogue_Cape"],
+      gear: {
+        none: { label: "Empty hands", meshes: [] },
+        knife: { label: "Dagger", meshes: ["Knife"] },
+        twin: { label: "Twin Daggers", meshes: ["Knife", "Knife_Offhand"] },
+        crossbow: { label: "Crossbow", meshes: ["1H_Crossbow"] }
+      }
+    },
+    Rogue_Hooded: {
+      label: "Hooded Rogue", headgear: [], cape: ["Rogue_Cape"],
+      gear: {
+        none: { label: "Empty hands", meshes: [] },
+        knife: { label: "Dagger", meshes: ["Knife"] },
+        twin: { label: "Twin Daggers", meshes: ["Knife", "Knife_Offhand"] },
+        crossbow: { label: "Crossbow", meshes: ["1H_Crossbow"] }
+      }
+    }
+  },
+  outfitTints: ["#ffffff", "#f87171", "#fb923c", "#facc15", "#4ade80", "#38bdf8", "#818cf8", "#f472b6", "#a3a3a3", "#7c5c3b"],
+
+  // Paths chosen after the tutorial + 3 approved chores.
+  paths: {
+    fablewood: { icon: "🌳", blurb: "Cozy enchanted forests, glowing mushrooms, and magical woodland critters." },
+    starlight: { icon: "🚀", blurb: "Neon space stations, nebula clouds, and robot & alien companions." }
+  },
+
+  // Tutorial zone creatures (gentle practice battles after the egg hatches).
+  tutorialPool: [
+    { species: "Puffball Bunny", role: "Healer", art: "🐰" },
+    { species: "Pebble Turtle", role: "Tank", art: "🐢" },
+    { species: "Dandelion Mouse", role: "Melee", art: "🐭" }
+  ],
+
+  choresToUnlockPath: 3,
 
   petRoleTalents: {
     Tank: [
