@@ -17,6 +17,9 @@
     { stars: 5, title: "Mythic", minLevel: 15, shardCost: 18, statMult: 1.85 }
   ];
 
+  let lastBattleRewardAt = 0;
+  let lastChoreRewardAt = 0;
+
   function ensureAccountLoopFields(acc) {
     if (!acc) return null;
     acc.coins = typeof acc.coins === "number" ? acc.coins : 0;
@@ -270,6 +273,10 @@
 
   // --- 3. CHORE STREAKS & MILESTONE CHESTS ---
   window.completeChoreWithStreak = function (choreName = "Daily Chore", baseCoins = 30, allowanceDelta = 1.0) {
+    const now = Date.now();
+    if (now - lastChoreRewardAt < 1200) return;
+    lastChoreRewardAt = now;
+
     const acc = ensureAccountLoopFields(typeof window.getActiveAccount === "function" ? window.getActiveAccount() : null);
     if (!acc) return;
 
@@ -309,7 +316,78 @@
     syncUiAndSave();
   };
 
-  // --- 4. FLOATING COMPANION & LOOT QUICK-PANEL ---
+  // --- 4. BATTLE VICTORY & CHORE HOOK ENTRYPOINTS ---
+  window.onPathboundBattleVictory = function (enemyLabel = "Wild Beast Trial", rolls = 1, petXp = 25) {
+    const now = Date.now();
+    if (now - lastBattleRewardAt < 1200) return;
+    lastBattleRewardAt = now;
+
+    const acc = ensureAccountLoopFields(typeof window.getActiveAccount === "function" ? window.getActiveAccount() : null);
+    if (!acc) return;
+
+    const pet = ensurePetLoopFields(typeof window.getActivePet === "function" ? window.getActivePet() : null);
+    if (pet) {
+      pet.bond = Math.min(100, pet.bond + 4);
+    }
+
+    window.rollPathboundLoot(enemyLabel, rolls);
+    window.grantActivePetXp(petXp, enemyLabel);
+  };
+
+  window.onPathboundChoreCompleted = function (choreName = "Daily Chore", baseCoins = 30, allowanceDelta = 1.0) {
+    window.completeChoreWithStreak(choreName, baseCoins, allowanceDelta);
+  };
+
+  function installAutomaticLoopHooks() {
+    const battleFnNames = [
+      "onWildBattleVictory",
+      "handleBattleVictory",
+      "winWildBattle",
+      "endWildBattleVictory",
+      "resolveWildBattleWin"
+    ];
+    battleFnNames.forEach(fnName => {
+      if (typeof window[fnName] === "function" && !window[fnName]._pbHooked) {
+        const orig = window[fnName];
+        const wrapped = function (...args) {
+          const res = orig.apply(this, args);
+          const label = (args && args[0] && typeof args[0] === "string") ? args[0] : "Wild Beast Trial";
+          window.onPathboundBattleVictory(label, 1, 25);
+          return res;
+        };
+        wrapped._pbHooked = true;
+        window[fnName] = wrapped;
+      }
+    });
+
+    const choreFnNames = [
+      "completeChore",
+      "finishChore",
+      "approveChore",
+      "claimChoreReward",
+      "markChoreComplete"
+    ];
+    choreFnNames.forEach(fnName => {
+      if (typeof window[fnName] === "function" && !window[fnName]._pbHooked) {
+        const orig = window[fnName];
+        const wrapped = function (...args) {
+          const res = orig.apply(this, args);
+          const firstArg = args && args[0];
+          const title = typeof firstArg === "string"
+            ? firstArg
+            : (firstArg && (firstArg.title || firstArg.name)) || "Daily Chore";
+          const coins = (firstArg && typeof firstArg.coins === "number") ? firstArg.coins : 30;
+          const allowance = (firstArg && typeof firstArg.allowance === "number") ? firstArg.allowance : 1.0;
+          window.onPathboundChoreCompleted(title, coins, allowance);
+          return res;
+        };
+        wrapped._pbHooked = true;
+        window[fnName] = wrapped;
+      }
+    });
+  }
+
+  // --- 5. FLOATING COMPANION & LOOT QUICK-PANEL ---
   function renderLoopDrawer() {
     const panel = document.getElementById("pb-companion-panel");
     if (!panel) return;
@@ -372,7 +450,12 @@
       "display:none"
     ].join(";");
     container.appendChild(panel);
-    setTimeout(renderLoopDrawer, 400);
+
+    installAutomaticLoopHooks();
+    setTimeout(() => {
+      installAutomaticLoopHooks();
+      renderLoopDrawer();
+    }, 450);
   });
 
   window.refreshPathboundLoops = renderLoopDrawer;
