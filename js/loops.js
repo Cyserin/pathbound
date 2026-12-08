@@ -35,7 +35,7 @@
     if (!pet) return null;
     pet.level = typeof pet.level === "number" ? pet.level : 1;
     pet.xp = typeof pet.xp === "number" ? pet.xp : 0;
-    pet.bond = typeof pet.bond === "number" ? pet.bond : 20; // 0 to 100
+    pet.bond = typeof pet.bond === "number" ? pet.bond : 20;
     pet.stars = typeof pet.stars === "number" ? pet.stars : 1;
     pet.atk = typeof pet.atk === "number" ? pet.atk : 12;
     pet.hp = typeof pet.hp === "number" ? pet.hp : 60;
@@ -103,12 +103,12 @@
 
   // --- 1. LOOT & REWARD ROLLER ---
   window.rollPathboundLoot = function (sourceLabel = "Adventure", bonusRolls = 1) {
-    const acc = ensureAccountLoopFields(typeof window.getActiveAccount === "function" ? window.getActiveAccount() : null);
+    const rawAcc = typeof window.getActiveAccount === "function" ? window.getActiveAccount() : null;
+    const acc = ensureAccountLoopFields(rawAcc);
     if (!acc) return [];
 
     const drops = [];
     for (let r = 0; r < bonusRolls; r++) {
-      // Bad-luck protection: guarantee Rare+ every 5th roll if dry
       let chosen = null;
       if (acc.dryLootStreak >= 4) {
         chosen = LOOT_TABLE.find(i => i.id === "shard");
@@ -163,6 +163,8 @@
 
   // --- 2. PET BONDING, FEEDING & EVOLUTION ---
   window.grantActivePetXp = function (xpAmount = 25, reason = "Trial") {
+    const rawAcc = typeof window.getActiveAccount === "function" ? window.getActiveAccount() : null;
+    if (!rawAcc) return;
     const pet = ensurePetLoopFields(typeof window.getActivePet === "function" ? window.getActivePet() : null);
     if (!pet) return;
 
@@ -195,8 +197,9 @@
   };
 
   window.feedActivePetTreat = function () {
-    const acc = ensureAccountLoopFields(typeof window.getActiveAccount === "function" ? window.getActiveAccount() : null);
-    const pet = ensurePetLoopFields(typeof window.getActivePet === "function" ? window.getActivePet() : null);
+    const rawAcc = typeof window.getActiveAccount === "function" ? window.getActiveAccount() : null;
+    const acc = ensureAccountLoopFields(rawAcc);
+    const pet = rawAcc ? ensurePetLoopFields(typeof window.getActivePet === "function" ? window.getActivePet() : null) : null;
     if (!acc || !pet) return;
 
     if (acc.petTreats <= 0) {
@@ -218,8 +221,9 @@
   };
 
   window.evolveActivePet = function () {
-    const acc = ensureAccountLoopFields(typeof window.getActiveAccount === "function" ? window.getActiveAccount() : null);
-    const pet = ensurePetLoopFields(typeof window.getActivePet === "function" ? window.getActivePet() : null);
+    const rawAcc = typeof window.getActiveAccount === "function" ? window.getActiveAccount() : null;
+    const acc = ensureAccountLoopFields(rawAcc);
+    const pet = rawAcc ? ensurePetLoopFields(typeof window.getActivePet === "function" ? window.getActivePet() : null) : null;
     if (!acc || !pet) return;
 
     const nextTier = EVOLUTION_TIERS.find(t => t.stars === pet.stars + 1);
@@ -286,7 +290,6 @@
 
     window.grantActivePetXp(30, `Chore: ${choreName}`);
 
-    // Every 3rd chore opens a bonus Mystery Chest
     if (acc.totalChoresDone % 3 === 0) {
       showPathboundToast(
         "🎁 3-Chore Milestone Chest Unlocked!",
@@ -311,7 +314,13 @@
     const panel = document.getElementById("pb-companion-panel");
     if (!panel) return;
 
-    const acc = ensureAccountLoopFields(typeof window.getActiveAccount === "function" ? window.getActiveAccount() : null);
+    const rawAcc = typeof window.getActiveAccount === "function" ? window.getActiveAccount() : null;
+    if (!rawAcc) {
+      panel.style.display = "none";
+      return;
+    }
+
+    const acc = ensureAccountLoopFields(rawAcc);
     const pet = ensurePetLoopFields(typeof window.getActivePet === "function" ? window.getActivePet() : null);
     if (!acc || !pet) {
       panel.style.display = "none";
