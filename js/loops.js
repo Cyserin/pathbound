@@ -29,6 +29,7 @@
     acc.choreStreak = typeof acc.choreStreak === "number" ? acc.choreStreak : 0;
     acc.totalChoresDone = typeof acc.totalChoresDone === "number" ? acc.totalChoresDone : 0;
     acc.allowanceUsd = typeof acc.allowanceUsd === "number" ? acc.allowanceUsd : 0;
+    acc.bonusAllowanceUsd = typeof acc.bonusAllowanceUsd === "number" ? acc.bonusAllowanceUsd : 0;
     acc.dryLootStreak = typeof acc.dryLootStreak === "number" ? acc.dryLootStreak : 0;
     acc.lootLog = Array.isArray(acc.lootLog) ? acc.lootLog : [];
     return acc;
@@ -272,7 +273,7 @@
   };
 
   // --- 3. CHORE STREAKS & MILESTONE CHESTS ---
-  window.completeChoreWithStreak = function (choreName = "Daily Chore", baseCoins = 30, allowanceDelta = 1.0) {
+  window.completeChoreWithStreak = function (choreName = "Daily Chore", baseCoins = 0, allowanceDelta = 0, options = {}) {
     const now = Date.now();
     if (now - lastChoreRewardAt < 1200) return;
     lastChoreRewardAt = now;
@@ -283,19 +284,21 @@
     acc.choreStreak += 1;
     acc.totalChoresDone += 1;
 
+    const isBonusQuest = Boolean(options && options.isBonusQuest);
     const streakMult = acc.choreStreak >= 5 ? 2.0 : (acc.choreStreak >= 3 ? 1.5 : (acc.choreStreak >= 2 ? 1.25 : 1.0));
-    const earnedCoins = Math.round(baseCoins * streakMult);
-    acc.coins += earnedCoins;
-    acc.allowanceUsd = Number((acc.allowanceUsd + allowanceDelta).toFixed(2));
     acc.petTreats += 1;
 
+    const bucketLabel = isBonusQuest ? "Bonus Allowance" : "Monthly Allowance";
+    const amtText = allowanceDelta > 0 ? `+$${Number(allowanceDelta).toFixed(2)} ${bucketLabel}, ` : "";
+    const coinText = baseCoins > 0 ? `+${Math.round(baseCoins)} Coins, ` : "";
+
     showPathboundToast(
-      `✅ Chore Complete: ${choreName}`,
-      `+${earnedCoins} Coins (${streakMult}x Streak!), +1 🍖 Treat, +$${allowanceDelta.toFixed(2)} Allowance!`,
-      "#4ade80"
+      `✅ Approved: ${choreName}`,
+      `${amtText}${coinText}+1 🍖 Treat (${acc.choreStreak}x Streak / ${streakMult}x XP)!`,
+      isBonusQuest ? "#38bdf8" : "#4ade80"
     );
 
-    window.grantActivePetXp(30, `Chore: ${choreName}`);
+    window.grantActivePetXp(Math.round(25 * streakMult), `${isBonusQuest ? "Quest" : "Chore"}: ${choreName}`);
 
     if (acc.totalChoresDone % 3 === 0) {
       showPathboundToast(
@@ -308,8 +311,8 @@
 
     if (typeof window.pushRealmChat === "function") {
       window.pushRealmChat(
-        "Chores",
-        `${acc.displayName || "Hero"} finished "${choreName}" (${acc.choreStreak}x streak) for +${earnedCoins} Coins!`
+        isBonusQuest ? "Bonus Quest" : "Chores",
+        `${acc.displayName || "Hero"} completed "${choreName}" (${acc.choreStreak}x streak)!`
       );
     }
 
@@ -334,58 +337,9 @@
     window.grantActivePetXp(petXp, enemyLabel);
   };
 
-  window.onPathboundChoreCompleted = function (choreName = "Daily Chore", baseCoins = 30, allowanceDelta = 1.0) {
-    window.completeChoreWithStreak(choreName, baseCoins, allowanceDelta);
+  window.onPathboundChoreCompleted = function (choreName = "Daily Chore", baseCoins = 0, allowanceDelta = 0, options = {}) {
+    window.completeChoreWithStreak(choreName, baseCoins, allowanceDelta, options);
   };
-
-  function installAutomaticLoopHooks() {
-    const battleFnNames = [
-      "onWildBattleVictory",
-      "handleBattleVictory",
-      "winWildBattle",
-      "endWildBattleVictory",
-      "resolveWildBattleWin"
-    ];
-    battleFnNames.forEach(fnName => {
-      if (typeof window[fnName] === "function" && !window[fnName]._pbHooked) {
-        const orig = window[fnName];
-        const wrapped = function (...args) {
-          const res = orig.apply(this, args);
-          const label = (args && args[0] && typeof args[0] === "string") ? args[0] : "Wild Beast Trial";
-          window.onPathboundBattleVictory(label, 1, 25);
-          return res;
-        };
-        wrapped._pbHooked = true;
-        window[fnName] = wrapped;
-      }
-    });
-
-    const choreFnNames = [
-      "completeChore",
-      "finishChore",
-      "approveChore",
-      "claimChoreReward",
-      "markChoreComplete"
-    ];
-    choreFnNames.forEach(fnName => {
-      if (typeof window[fnName] === "function" && !window[fnName]._pbHooked) {
-        const orig = window[fnName];
-        const wrapped = function (...args) {
-          const res = orig.apply(this, args);
-          const firstArg = args && args[0];
-          const title = typeof firstArg === "string"
-            ? firstArg
-            : (firstArg && (firstArg.title || firstArg.name)) || "Daily Chore";
-          const coins = (firstArg && typeof firstArg.coins === "number") ? firstArg.coins : 30;
-          const allowance = (firstArg && typeof firstArg.allowance === "number") ? firstArg.allowance : 1.0;
-          window.onPathboundChoreCompleted(title, coins, allowance);
-          return res;
-        };
-        wrapped._pbHooked = true;
-        window[fnName] = wrapped;
-      }
-    });
-  }
 
   // --- 5. FLOATING COMPANION & LOOT QUICK-PANEL ---
   function renderLoopDrawer() {
@@ -417,8 +371,11 @@
         <strong style="color:#facc15;font-size:13px;">${pet.name} • Lvl ${pet.level}</strong>
         <span style="color:#f472b6;font-size:12px;letter-spacing:1px;">${starsStr}</span>
       </div>
-      <div style="font-size:11px;color:#cbd5e1;margin-bottom:8px;">
-        Bond: <strong>${pet.bond}/100</strong> • 🍖 ${acc.petTreats} • ✨ ${acc.starShards} • 🔥 ${acc.choreStreak}x Chore Streak
+      <div style="font-size:11px;color:#cbd5e1;margin-bottom:6px;">
+        Bond: <strong>${pet.bond}/100</strong> • 🍖 ${acc.petTreats} • ✨ ${acc.starShards} • 🔥 ${acc.choreStreak}x
+      </div>
+      <div style="font-size:11px;color:#93c5fd;margin-bottom:8px;">
+        Monthly: <strong>$${acc.allowanceUsd.toFixed(2)}</strong> • Bonus: <strong>$${acc.bonusAllowanceUsd.toFixed(2)}</strong>
       </div>
       <div style="display:flex;gap:6px;flex-wrap:wrap;">
         <button onclick="feedActivePetTreat()" style="flex:1;padding:6px 8px;border-radius:8px;border:1px solid #fb923c;background:#431407;color:#fed7aa;font-size:11px;font-weight:700;cursor:pointer;">
@@ -439,7 +396,7 @@
       "position:fixed",
       "left:14px",
       "bottom:14px",
-      "width:270px",
+      "width:275px",
       "background:rgba(15,23,42,0.9)",
       "border:1px solid rgba(148,163,184,0.35)",
       "border-radius:12px",
@@ -450,12 +407,7 @@
       "display:none"
     ].join(";");
     container.appendChild(panel);
-
-    installAutomaticLoopHooks();
-    setTimeout(() => {
-      installAutomaticLoopHooks();
-      renderLoopDrawer();
-    }, 450);
+    setTimeout(renderLoopDrawer, 450);
   });
 
   window.refreshPathboundLoops = renderLoopDrawer;
