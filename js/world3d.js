@@ -1,4 +1,4 @@
-// Pathbound 3D World Engine (Three.js + Stylized Hero & Pets + Richer Biomes + Collision + Signposts)
+// Pathbound 3D World Engine (Three.js + Human-Proportioned Hero + Archetype 3D Pets + Collision + Signposts)
 
 let scene, camera, renderer;
 let playerMesh, petGroup, petRingMesh;
@@ -22,7 +22,7 @@ const PLAYER_RADIUS = 0.55;
 
 window.touchMoveVector = window.touchMoveVector || { x: 0, y: 0 };
 
-function makeLimbGeometry(radiusTop, radiusBottom, height, radialSegments = 10) {
+function makeLimbGeometry(radiusTop, radiusBottom, height, radialSegments = 12) {
   if (typeof THREE.CapsuleGeometry === "function") {
     const capRadius = Math.max(0.03, Math.min(radiusTop, radiusBottom) * 0.92);
     const cylHeight = Math.max(0.04, height - capRadius * 2);
@@ -547,40 +547,40 @@ function createMushroomCluster(x, y, z, capHex = 0xef4444) {
 }
 
 function attachArticulatedLimbs(group, limbHex, trimHex) {
-  const legGeo = makeLimbGeometry(0.13, 0.11, 0.56, 10);
+  const legGeo = makeLimbGeometry(0.115, 0.088, 0.82, 12);
   const legMat = new THREE.MeshStandardMaterial({ color: limbHex, roughness: 0.68 });
 
   const leftLegPivot = new THREE.Group();
-  leftLegPivot.position.set(-0.22, 0.56, 0);
+  leftLegPivot.position.set(-0.18, 0.82, 0);
   const leftLegMesh = new THREE.Mesh(legGeo, legMat);
-  leftLegMesh.position.y = -0.28;
+  leftLegMesh.position.y = -0.41;
   leftLegMesh.castShadow = true;
   leftLegPivot.add(leftLegMesh);
   group.add(leftLegPivot);
 
   const rightLegPivot = new THREE.Group();
-  rightLegPivot.position.set(0.22, 0.56, 0);
+  rightLegPivot.position.set(0.18, 0.82, 0);
   const rightLegMesh = new THREE.Mesh(legGeo, legMat);
-  rightLegMesh.position.y = -0.28;
+  rightLegMesh.position.y = -0.41;
   rightLegMesh.castShadow = true;
   rightLegPivot.add(rightLegMesh);
   group.add(rightLegPivot);
 
-  const armGeo = makeLimbGeometry(0.11, 0.095, 0.52, 10);
+  const armGeo = makeLimbGeometry(0.092, 0.072, 0.72, 12);
   const armMat = new THREE.MeshStandardMaterial({ color: trimHex || limbHex, roughness: 0.62 });
 
   const leftArmPivot = new THREE.Group();
-  leftArmPivot.position.set(-0.52, 1.32, 0);
+  leftArmPivot.position.set(-0.46, 1.56, 0);
   const leftArmMesh = new THREE.Mesh(armGeo, armMat);
-  leftArmMesh.position.y = -0.24;
+  leftArmMesh.position.y = -0.34;
   leftArmMesh.castShadow = true;
   leftArmPivot.add(leftArmMesh);
   group.add(leftArmPivot);
 
   const rightArmPivot = new THREE.Group();
-  rightArmPivot.position.set(0.52, 1.32, 0);
+  rightArmPivot.position.set(0.46, 1.56, 0);
   const rightArmMesh = new THREE.Mesh(armGeo, armMat);
-  rightArmMesh.position.y = -0.24;
+  rightArmMesh.position.y = -0.34;
   rightArmMesh.castShadow = true;
   rightArmPivot.add(rightArmMesh);
   group.add(rightArmPivot);
@@ -598,76 +598,73 @@ function addHeroFrontAndBackDetails(group, options = {}) {
     hasPauldrons = false
   } = options;
 
-  // Front face details (+Z)
-  const eyeGeo = new THREE.SphereGeometry(0.062, 10, 10);
+  const eyeGeo = new THREE.SphereGeometry(0.045, 10, 10);
   const eyeMat = new THREE.MeshBasicMaterial({ color: eyeColor });
 
   const leftEye = new THREE.Mesh(eyeGeo, eyeMat);
-  leftEye.position.set(-0.14, 1.79, 0.31);
+  leftEye.position.set(-0.1, 1.98, 0.25);
   group.add(leftEye);
 
   const rightEye = new THREE.Mesh(eyeGeo, eyeMat);
-  rightEye.position.set(0.14, 1.79, 0.31);
+  rightEye.position.set(0.1, 1.98, 0.25);
   group.add(rightEye);
 
   const belt = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.41, 0.43, 0.14, 14),
+    new THREE.CylinderGeometry(0.29, 0.31, 0.11, 16),
     new THREE.MeshStandardMaterial({ color: trimColor, metalness: 0.5, roughness: 0.35 })
   );
-  belt.scale.set(1.05, 1, 0.72);
-  belt.position.set(0, 0.64, 0);
+  belt.scale.set(1.12, 1, 0.68);
+  belt.position.set(0, 0.86, 0);
   belt.castShadow = true;
   group.add(belt);
 
   const buckle = new THREE.Mesh(
-    new THREE.SphereGeometry(0.085, 10, 10),
+    new THREE.BoxGeometry(0.12, 0.11, 0.05),
     new THREE.MeshStandardMaterial({ color: 0xfef08a, emissive: trimColor, emissiveIntensity: 0.35 })
   );
-  buckle.scale.set(1.2, 1, 0.5);
-  buckle.position.set(0, 0.64, 0.28);
+  buckle.position.set(0, 0.86, 0.22);
   group.add(buckle);
 
-  // Back silhouette (-Z): sculpted pack + flowing cloak
   const pack = new THREE.Mesh(
-    new THREE.SphereGeometry(0.28, 12, 12),
+    new THREE.SphereGeometry(0.22, 12, 12),
     new THREE.MeshStandardMaterial({ color: packColor, roughness: 0.78 })
   );
-  pack.scale.set(1.05, 1.15, 0.62);
-  pack.position.set(0, 1.06, -0.32);
+  pack.scale.set(1.05, 1.25, 0.55);
+  pack.position.set(0, 1.3, -0.25);
   pack.castShadow = true;
   group.add(pack);
 
   if (hasCape) {
     const cape = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.26, 0.46, 0.76, 12, 1, true, Math.PI * 0.65, Math.PI * 0.7),
+      new THREE.CylinderGeometry(0.22, 0.38, 0.92, 14, 1, true, Math.PI * 0.65, Math.PI * 0.7),
       new THREE.MeshStandardMaterial({
         color: capeColor,
         roughness: 0.78,
         side: THREE.DoubleSide
       })
     );
-    cape.position.set(0, 0.96, -0.14);
-    cape.rotation.x = 0.18;
+    cape.position.set(0, 1.18, -0.11);
+    cape.rotation.x = 0.14;
     cape.castShadow = true;
     group.add(cape);
   }
 
   if (hasPauldrons) {
-    const pauldronGeo = new THREE.SphereGeometry(0.2, 12, 10, 0, Math.PI * 2, 0, Math.PI * 0.6);
+    const pauldronGeo = new THREE.SphereGeometry(0.15, 12, 10, 0, Math.PI * 2, 0, Math.PI * 0.55);
     const pauldronMat = new THREE.MeshStandardMaterial({
       color: trimColor,
       metalness: 0.45,
       roughness: 0.38
     });
     const lPad = new THREE.Mesh(pauldronGeo, pauldronMat);
-    lPad.position.set(-0.5, 1.36, 0);
-    lPad.rotation.z = 0.25;
+    lPad.position.set(-0.44, 1.6, 0);
+    lPad.rotation.z = 0.22;
     lPad.castShadow = true;
     group.add(lPad);
 
     const rPad = new THREE.Mesh(pauldronGeo, pauldronMat);
-    rPad.position.set(0.5, 1.36, 0);
-    rPad.rotation.z = -0.25;
+    rPad.position.set(0.44, 1.6, 0);
+    rPad.rotation.z = -0.22;
     rPad.castShadow = true;
     group.add(rPad);
   }
@@ -679,38 +676,48 @@ function createStyledExplorer(themeName) {
 
   attachArticulatedLimbs(group, isStar ? 0x1e293b : 0x3f2e21, isStar ? 0x0284c7 : 0x2563eb);
 
-  const bodyGeo = new THREE.CylinderGeometry(0.36, 0.42, 0.84, 14);
-  const bodyMat = new THREE.MeshStandardMaterial({
-    color: isStar ? 0x0284c7 : 0x2563eb,
-    roughness: 0.45,
-    metalness: isStar ? 0.35 : 0.1
-  });
-  const body = new THREE.Mesh(bodyGeo, bodyMat);
-  body.scale.set(1.12, 1, 0.78);
-  body.position.y = 0.98;
-  body.castShadow = true;
-  group.add(body);
+  const torso = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.36, 0.28, 0.82, 16),
+    new THREE.MeshStandardMaterial({
+      color: isStar ? 0x0284c7 : 0x2563eb,
+      roughness: 0.45,
+      metalness: isStar ? 0.35 : 0.1
+    })
+  );
+  torso.scale.set(1.1, 1, 0.66);
+  torso.position.y = 1.24;
+  torso.castShadow = true;
+  group.add(torso);
 
-  const headGeo = new THREE.SphereGeometry(0.34, 16, 14);
-  const headMat = new THREE.MeshStandardMaterial({
-    color: isStar ? 0xe0f2fe : 0xfde68a,
-    roughness: 0.48
-  });
-  const head = new THREE.Mesh(headGeo, headMat);
-  head.scale.set(1.02, 1.05, 0.98);
-  head.position.y = 1.75;
+  const neck = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.095, 0.11, 0.14, 12),
+    new THREE.MeshStandardMaterial({ color: isStar ? 0xe0f2fe : 0xfde68a, roughness: 0.5 })
+  );
+  neck.position.y = 1.7;
+  group.add(neck);
+
+  const head = new THREE.Mesh(
+    new THREE.SphereGeometry(0.26, 16, 14),
+    new THREE.MeshStandardMaterial({
+      color: isStar ? 0xe0f2fe : 0xfde68a,
+      roughness: 0.48
+    })
+  );
+  head.scale.set(0.92, 1.08, 0.96);
+  head.position.y = 1.98;
   head.castShadow = true;
   group.add(head);
 
   if (isStar) {
-    const visorGeo = new THREE.CylinderGeometry(0.35, 0.35, 0.16, 16, 1, false, -0.75, 1.5);
-    const visorMat = new THREE.MeshStandardMaterial({
-      color: 0x38bdf8,
-      emissive: 0x0ea5e9,
-      emissiveIntensity: 0.75
-    });
-    const visor = new THREE.Mesh(visorGeo, visorMat);
-    visor.position.set(0, 1.78, 0.02);
+    const visor = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.25, 0.25, 0.11, 16, 1, false, -0.7, 1.4),
+      new THREE.MeshStandardMaterial({
+        color: 0x38bdf8,
+        emissive: 0x0ea5e9,
+        emissiveIntensity: 0.75
+      })
+    );
+    visor.position.set(0, 2.0, 0.02);
     group.add(visor);
 
     addHeroFrontAndBackDetails(group, {
@@ -748,30 +755,41 @@ function createBeastKinAvatar(peltStyle = "wolf") {
 
   attachArticulatedLimbs(group, cfg.body, cfg.pelt);
 
-  const bodyGeo = new THREE.CylinderGeometry(0.38, 0.43, 0.85, 14);
-  const bodyMat = new THREE.MeshStandardMaterial({ color: cfg.body, roughness: 0.55, metalness: 0.15 });
-  const body = new THREE.Mesh(bodyGeo, bodyMat);
-  body.scale.set(1.12, 1, 0.8);
-  body.position.y = 0.99;
-  body.castShadow = true;
-  group.add(body);
+  const torso = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.38, 0.29, 0.84, 16),
+    new THREE.MeshStandardMaterial({ color: cfg.body, roughness: 0.55, metalness: 0.15 })
+  );
+  torso.scale.set(1.1, 1, 0.68);
+  torso.position.y = 1.25;
+  torso.castShadow = true;
+  group.add(torso);
 
-  const peltGeo = new THREE.SphereGeometry(0.46, 14, 12);
-  const peltMat = new THREE.MeshStandardMaterial({ color: cfg.pelt, roughness: 0.82 });
-  const pelt = new THREE.Mesh(peltGeo, peltMat);
-  pelt.scale.set(1.28, 0.52, 0.88);
-  pelt.position.y = 1.38;
+  const pelt = new THREE.Mesh(
+    new THREE.SphereGeometry(0.38, 14, 12),
+    new THREE.MeshStandardMaterial({ color: cfg.pelt, roughness: 0.82 })
+  );
+  pelt.scale.set(1.25, 0.42, 0.78);
+  pelt.position.y = 1.62;
   pelt.castShadow = true;
   group.add(pelt);
 
-  const headGeo = new THREE.SphereGeometry(0.35, 16, 14);
-  const headMat = new THREE.MeshStandardMaterial({ color: 0xe7e5e4, roughness: 0.48 });
-  const head = new THREE.Mesh(headGeo, headMat);
-  head.position.y = 1.84;
+  const neck = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.1, 0.12, 0.14, 12),
+    new THREE.MeshStandardMaterial({ color: 0xe7e5e4, roughness: 0.5 })
+  );
+  neck.position.y = 1.72;
+  group.add(neck);
+
+  const head = new THREE.Mesh(
+    new THREE.SphereGeometry(0.26, 16, 14),
+    new THREE.MeshStandardMaterial({ color: 0xe7e5e4, roughness: 0.48 })
+  );
+  head.scale.set(0.94, 1.06, 0.98);
+  head.position.y = 2.0;
   head.castShadow = true;
   group.add(head);
 
-  const earGeo = new THREE.ConeGeometry(0.14, 0.38, 8);
+  const earGeo = new THREE.ConeGeometry(0.085, 0.26, 8);
   const earMat = new THREE.MeshStandardMaterial({
     color: cfg.trim,
     emissive: cfg.trim,
@@ -779,13 +797,13 @@ function createBeastKinAvatar(peltStyle = "wolf") {
   });
 
   const leftEar = new THREE.Mesh(earGeo, earMat);
-  leftEar.position.set(-0.21, 2.32, 0);
-  leftEar.rotation.z = 0.2;
+  leftEar.position.set(-0.16, 2.34, 0);
+  leftEar.rotation.z = 0.24;
   group.add(leftEar);
 
   const rightEar = new THREE.Mesh(earGeo, earMat);
-  rightEar.position.set(0.21, 2.32, 0);
-  rightEar.rotation.z = -0.2;
+  rightEar.position.set(0.16, 2.34, 0);
+  rightEar.rotation.z = -0.24;
   group.add(rightEar);
 
   addHeroFrontAndBackDetails(group, {
@@ -1322,7 +1340,6 @@ function createSculptedPetMesh(pet) {
   head.castShadow = true;
   group.add(head);
 
-  // Eyes on +Z front face
   const eyeGeo = new THREE.SphereGeometry(0.048, 10, 10);
   const eyeMat = new THREE.MeshBasicMaterial({ color: cfg.eye });
   const lEye = new THREE.Mesh(eyeGeo, eyeMat);
