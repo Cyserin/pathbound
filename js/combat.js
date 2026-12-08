@@ -406,6 +406,9 @@ window.playerBattleAction = function(type, isAi = false) {
     acc.coins += coinReward;
     safeGrantXp(xpReward);
     activeBattle.log += ` Victory! Earned +${coinReward} Pet Coins & +${xpReward} XP!`;
+    if (typeof window.onPathboundBattleVictory === "function") {
+      window.onPathboundBattleVictory(activeBattle.enemyName || "Wild Beast Trial", 1, 25);
+    }
     renderBattleModal();
     finishBattleAfterDelay(true);
     return;
