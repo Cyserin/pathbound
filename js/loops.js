@@ -275,18 +275,32 @@
     const pet = getAccountActivePet(acc);
     const greedRanks = (char.talents.mc_greed || 0);
     const classMult = char.charClass === "Merchant" ? 1.25 : 1;
-    const coins = Math.round((20 + enemy.level * 5) * classMult * (1 + 0.15 * greedRanks));
-    const xp = 30 + enemy.level * 10;
+    // Phase 6: rewards follow the level gap. Way stronger than the enemy = less XP
+    // (time for a harder zone); fighting up = bonus. Elites pay 1.5×.
+    const B = window.Balance;
+    const petGap = pet.level - enemy.level, charGap = char.level - enemy.level;
+    const eliteMult = enemy.elite && B ? B.ELITE.reward : 1;
+    const petMult = B ? B.rewardMult(petGap) : 1;
+    const charMult = B ? B.rewardMult(charGap) : 1;
+    const cMult = B ? B.coinMult(petGap) : 1;
+    const baseXp = 30 + enemy.level * 10;
+    const coins = Math.round((20 + enemy.level * 5) * classMult * (1 + 0.15 * greedRanks) * cMult * eliteMult);
+    const xp = Math.max(1, Math.round(baseXp * petMult * eliteMult));
+    const charXp = Math.max(1, Math.round(baseXp * charMult * eliteMult));
 
     acc.coins += coins;
     pet.bond = Math.min(100, pet.bond + 4);
-    grantCharXp(acc, char, xp, `Defeated ${enemy.name}`);
+    grantCharXp(acc, char, charXp, `Defeated ${enemy.name}`);
     grantPetXp(acc, pet, xp, `Defeated ${enemy.name}`);
     const jackpot = char.talents.mc_jackpot && Math.random() < 0.15;
-    rollLoot(acc, enemy.name, jackpot ? 2 : 1);
+    rollLoot(acc, enemy.name, (jackpot ? 2 : 1) + (enemy.elite ? 1 : 0));
     syncUiAndSave();
     if (window.Onboarding) Onboarding.refresh();
-    return { coins, xp };
+    let note = "";
+    if (enemy.elite) note = "⭐ Elite bonus: 1.5× rewards + extra loot!";
+    else if (petMult < 1) note = `⚪ ${pet.name} is too strong here (${Math.round(petMult * 100)}% XP) — try a harder zone!`;
+    else if (petMult > 1) note = `💪 Fought up a level: +${Math.round((petMult - 1) * 100)}% XP!`;
+    return { coins, xp, charXp, petMult, note };
   }
 
   // ---------- FEEDING & EVOLUTION ----------

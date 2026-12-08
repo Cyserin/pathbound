@@ -422,6 +422,8 @@ body.no-hud #minimap-wrap, body.no-hud .zone-banner { display: none !important; 
 .mz-title small { font-weight: 600; opacity: 0.75; margin-left: 6px; }
 .mz-line { font-size: 0.85rem; opacity: 0.9; margin-top: 3px; }
 .mz-line.warn { color: #fca5a5; }
+.mz-line.easy { color: #cbd5e1; }
+.mz-line.good { color: #86efac; }
 .mz-chip { display: inline-block; margin-top: 4px; font-size: 0.78rem; padding: 2px 9px; border-radius: 999px; background: rgba(0,0,0,0.4); border: 1px solid rgba(255,255,255,0.2); }
 .mz-chip.here { color: #fde047; border-color: #fde047; }
 .mz-chip.locked { color: #fca5a5; border-color: #f87171; }
@@ -481,3 +483,10 @@ body.no-hud #minimap-wrap, body.no-hud .zone-banner { display: none !important; 
 .special-tag { font-size: 0.7rem; color: #f472b6; }
 .muted { color: #94a3b8; }
 .sanct-note { font-size: 0.85rem; color: #cbd5e1; margin: 0 0 10px; }
+
+/* Phase 6: difficulty labels */
+.con-chip { display: inline-block; font-size: 0.75rem; padding: 2px 8px; border-radius: 10px; margin-right: 4px; white-space: nowrap; border: 1px solid; }
+.con-chip.con-easy { background: rgba(203, 213, 225, 0.14); border-color: rgba(203, 213, 225, 0.5); color: #e2e8f0; }
+.con-chip.con-good { background: rgba(74, 222, 128, 0.16); border-color: rgba(74, 222, 128, 0.55); color: #dcfce7; }
+.con-chip.con-tough { background: rgba(251, 146, 60, 0.18); border-color: rgba(251, 146, 60, 0.6); color: #ffedd5; }
+.con-chip.con-danger { background: rgba(248, 113, 113, 0.2); border-color: rgba(248, 113, 113, 0.65); color: #fee2e2; }

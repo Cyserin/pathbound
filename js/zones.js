@@ -384,7 +384,7 @@
       if (zone.guardian) {
         const beaten = guardianBeaten(char, zone.id);
         const today = guardianDoneToday(char, zone.id);
-        guardianLine = `<div class="mz-line">👑 ${escapeHtml(zone.guardian.species)} (Lvl ${zone.guardian.level}) — ${beaten ? (today ? "✅ beaten today" : "✅ defeated • rematch ready") : "⚔️ undefeated"}</div>`;
+        guardianLine = `<div class="mz-line">👑 ${escapeHtml(zone.guardian.species)} (Lvl ${zone.guardian.level}${beaten ? `–${zone.guardian.level + (window.Balance ? Balance.GUARDIAN_REMATCH_MAX : 0)}` : ""}) — ${beaten ? (today ? "✅ beaten today" : "✅ defeated • rematch ready") : "⚔️ undefeated"}</div>`;
       }
       let status, btn = "";
       if (here) status = `<span class="mz-chip here">📍 You are here</span>`;
@@ -393,7 +393,10 @@
       else status = `<span class="mz-chip open">🧭 Unexplored — walk through a portal to find it</span>`;
       const canWarp = !here && info.ok && (found || acc.isGM);
       if (canWarp) btn = `<button class="btn-action" onclick="Zones.travel('${zone.id}')">${found ? "✨ Fast Travel" : "🛡️ GM Warp"}</button>`;
-      const lvlWarn = info.ok && !here && char.level < zone.levels[0] - 1 ? `<div class="mz-line warn">⚠️ Recommended Lvl ${zone.levels[0]}+ — creatures here are tough!</div>` : "";
+      const pet = typeof getActivePet === "function" ? getActivePet() : null;
+      let lvlWarn = info.ok && !here && char.level < zone.levels[0] - 1 ? `<div class="mz-line warn">⚠️ Recommended Lvl ${zone.levels[0]}+ — creatures here are tough!</div>` : "";
+      if (info.ok && pet && !zone.hub && pet.level >= zone.levels[1] + 3) lvlWarn += `<div class="mz-line easy">⚪ ${escapeHtml(pet.name)} has outgrown this zone — less XP here</div>`;
+      else if (info.ok && pet && !zone.hub && pet.level >= zone.levels[0] - 1 && pet.level <= zone.levels[1] + 2) lvlWarn += `<div class="mz-line good">🟢 Good level for ${escapeHtml(pet.name)}</div>`;
       return `${i ? `<div class="mz-link ${info.ok ? "" : "locked"}"></div>` : ""}
         <div class="map-zone ${here ? "here" : ""} ${info.ok ? "" : "locked"}" style="--zc:#${(zone.sky).toString(16).padStart(6, "0")}">
           <div class="mz-icon">${info.ok || found ? zone.icon : "❔"}</div>

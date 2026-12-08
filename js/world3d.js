@@ -924,7 +924,8 @@ function createGuardianArena(x, z, zone) {
   if (!crown.parent) { crown.position.set(0, 1.0, 0.3); mesh.add(crown); }
   const holder = new THREE.Group();
   holder.add(mesh);
-  const tag = createSignBoardSprite(`👑 ${g.species} • Lv ${g.level}`, "#450a0a", "#f87171", "#fecaca");
+  const beatenBefore = window.Zones && Zones.guardianBeaten(getActiveChar(), zone.id);
+  const tag = createSignBoardSprite(`👑 ${g.species} • Lv ${g.level}${beatenBefore ? "+" : ""}`, "#450a0a", "#f87171", "#fecaca");
   tag.position.set(0, 3.9, 0); tag.scale.set(3.4, 0.96, 1);
   holder.add(tag);
   holder.position.set(x, 0, z);
@@ -2349,14 +2350,19 @@ function spawnWildCreature(template, cx, cz, radius, levelRange) {
   const limbs = mesh.userData.fallbackLimbs;
   // higher-tier zones have chunkier creatures, so danger reads at a glance
   mesh.scale.multiplyScalar(0.9 + 0.08 * Math.max(0, ((currentZone && currentZone.tier) || 1) - 1));
+  // Phase 6: Elite wilds — only out in the wild zones (never hubs or the tutorial).
+  const B = window.Balance;
+  const elite = Boolean(B && levelRange && currentZone && !currentZone.hub && !currentZone.tutorial &&
+    (currentZone.tier || 1) >= 2 && Math.random() < B.ELITE.chance);
+  if (elite) decorateEliteMesh(mesh);
   const a = Math.random() * Math.PI * 2, r = Math.random() * radius;
   mesh.position.set(cx + Math.cos(a) * r, 0, cz + Math.sin(a) * r);
   propsGroup.add(mesh);
   const creature = {
-    mesh, limbs, template, home: { x: cx, z: cz }, radius, levelRange,
+    mesh, limbs, template, home: { x: cx, z: cz }, radius, levelRange, elite,
     target: null, waitUntil: Date.now() + Math.random() * 3000, alive: true, phase: Math.random() * 10
   };
-  mesh.userData = { type: "wild", creature, label: template.species };
+  mesh.userData = { type: "wild", creature, label: `${elite ? "⭐ Elite " : ""}${template.species}` };
   interactiveObjects.push(mesh);
   wildCreatures.push(creature);
   return creature;
@@ -2395,13 +2401,49 @@ function updateWildCreatures(dt) {
   });
 }
 
+// Elite look: bigger, a gold ground ring and a ⭐ tag.
+function decorateEliteMesh(mesh) {
+  mesh.scale.multiplyScalar(1.3);
+  const ring = new THREE.Mesh(new THREE.RingGeometry(0.55, 0.72, 28),
+    new THREE.MeshBasicMaterial({ color: 0xfacc15, transparent: true, opacity: 0.75, side: THREE.DoubleSide }));
+  ring.rotation.x = -Math.PI / 2; ring.position.y = 0.04;
+  ring.userData.eliteRing = true;
+  mesh.add(ring);
+  const tag = createSignBoardSprite("⭐ Elite", "#422006", "#facc15", "#fef08a");
+  tag.position.set(0, 1.55, 0); tag.scale.set(1.15, 0.33, 1);
+  mesh.add(tag);
+}
+
+// Phase 6: the wild's level is fixed per pet — zone-bounded (pet level ±1, clamped
+// to the zone range). Rolled once and re-rolled only if you switch pets, so the
+// prompt, the label and the battle all agree.
 function wildLevelFor(creature) {
   const pet = getActivePet();
-  if (creature.levelRange) {
-    const [lo, hi] = creature.levelRange;
-    return lo + Math.floor(Math.random() * (hi - lo + 1));
-  }
-  return Math.max(1, (pet ? pet.level : 1) + Math.floor(Math.random() * 3) - 1);
+  const petLevel = pet ? pet.level : 1;
+  const key = pet ? `${pet.uid}:${petLevel}` : "none";
+  if (creature.levelKey === key && creature.level) return creature.level;
+  const B = window.Balance;
+  let lvl;
+  if (creature.elite && B) lvl = B.eliteLevel(creature.levelRange);
+  else if (B) lvl = B.wildLevel(creature.levelRange, petLevel);
+  else if (creature.levelRange) { const [lo, hi] = creature.levelRange; lvl = lo + Math.floor(Math.random() * (hi - lo + 1)); }
+  else lvl = Math.max(1, petLevel + Math.floor(Math.random() * 3) - 1);
+  creature.level = lvl;
+  creature.levelKey = key;
+  return lvl;
+}
+
+function guardianLevelFor(zone) {
+  const g = zone.guardian, pet = getActivePet(), char = getActiveChar();
+  const beaten = Boolean(char && window.Zones && Zones.guardianBeaten(char, zone.id));
+  return window.Balance ? Balance.guardianLevel(g, beaten, pet ? pet.level : 1) : g.level;
+}
+
+function conLabel(level, kind) {
+  const pet = getActivePet();
+  if (!window.Balance || !pet) return "";
+  const c = Balance.con(level, pet.level, kind);
+  return ` • ${c.icon} ${c.label}`;
 }
 
 let activeWildCreature = null;
@@ -2454,6 +2496,7 @@ window.onWildBattleEnded = function (outcome) {
       const a = Math.random() * Math.PI * 2;
       c.mesh.position.set(c.home.x + Math.cos(a) * c.radius, 0, c.home.z + Math.sin(a) * c.radius);
       c.alive = true;
+      c.level = 0; c.levelKey = null;
       c.mesh.visible = true;
       interactiveObjects.push(c.mesh);
     }, 25000);
@@ -2536,7 +2579,10 @@ function checkInteractions() {
     else if (data.type === "wild") {
       if (!getActivePet()) prompt = "You need a pet to battle — find your egg first!";
       else if (now < battleCooldownUntil) prompt = `${data.label} (catching your breath...)`;
-      else prompt = `${key} Battle wild ${data.label}`;
+      else {
+        const lvl = wildLevelFor(data.creature);
+        prompt = `${key} Battle ${data.creature.elite ? "" : "wild "}${data.label} (Lvl ${lvl}${conLabel(lvl, data.creature.elite ? "elite" : "wild")})`;
+      }
     } else if (data.type === "portal") {
       const t = Zones.ZONES[data.to];
       prompt = data.locked ? `🔒 ${t.name} — ${data.lockReason}` : `${key} Travel to ${t.icon} ${t.name} (Lvl ${t.levels[0]}–${t.levels[1]})`;
@@ -2549,7 +2595,10 @@ function checkInteractions() {
       const pet = getActivePet();
       if (!pet) prompt = "You need a pet to battle!";
       else if (now < battleCooldownUntil) prompt = `${g.species} (catching your breath...)`;
-      else prompt = `${key} Challenge Guardian ${g.species} (Lvl ${g.level})${pet.level < g.level - 3 ? " ⚠️ Very tough!" : ""}`;
+      else {
+        const lvl = guardianLevelFor(data.zone);
+        prompt = `${key} Challenge Guardian ${g.species} (Lvl ${lvl}${conLabel(lvl, "boss")})${lvl > g.level ? " • grows with your pet" : ""}`;
+      }
     } else if (window.Onboarding) prompt = Onboarding.promptFor(best) || "";
     else prompt = `${key} ${data.label || "Interact"}`;
   }
@@ -2566,7 +2615,7 @@ function checkInteractions() {
         clearMovementInputs();
         activeWildCreature = data.creature;
         facePlayerToward(best.position);
-        window.startWildBattle(zoneLabelForBattle(), data.creature.template, wildLevelFor(data.creature));
+        window.startWildBattle(zoneLabelForBattle(), data.creature.template, wildLevelFor(data.creature), { elite: data.creature.elite });
       }
     } else if (data.type === "portal") {
       if (!data.locked) { clearMovementInputs(); Zones.travel(data.to, { viaPortal: true }); }
@@ -2586,7 +2635,9 @@ function checkInteractions() {
         activeGuardianZone = data.zone.id;
         facePlayerToward(best.position);
         const g = data.zone.guardian;
-        window.startWildBattle(`👑 ${data.zone.name} Guardian`, { species: g.species, role: g.role, art: g.art, originTheme: data.zone.path }, g.level, { boss: true, zoneId: data.zone.id });
+        const lvl = guardianLevelFor(data.zone);
+        const rematch = Boolean(Zones.guardianBeaten(getActiveChar(), data.zone.id));
+        window.startWildBattle(`👑 ${data.zone.name} Guardian`, { species: g.species, role: g.role, art: g.art, originTheme: data.zone.path }, lvl, { boss: true, zoneId: data.zone.id, rematch, baseLevel: g.level });
       }
     } else if (window.Onboarding) Onboarding.interact(best);
   } else if (pressed) {

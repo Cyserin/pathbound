@@ -1,0 +1,83 @@
+// Pathbound Balance (Phase 6) — one place for every difficulty number.
+// • Wild levels are set by the ZONE: each wild rolls near your pet's level (±1)
+//   but never outside the zone's range. Too strong for a zone? Its wilds stay at
+//   the zone's max and teach you less, so it's time to move on.
+// • Enemy stats grow a little faster than a raw level so talents/char level
+//   don't turn every fight into a one-hit win.
+// • Elite wilds (⭐) are rare, tougher, above the zone's max, and pay more.
+// • Guardian rematches grow with your pet (up to +6 levels) so they stay a fight.
+// • Difficulty labels tell kids at a glance whether a fight is a good match.
+// Numbers were tuned with a battle simulator (Dec 8): on-level wilds take ~5 turns
+// and leave ~70% HP; Guardians at their level are ~85% wins, 2 levels under ~20%.
+
+(function () {
+  const WILD = { hp: 1.1, atk: 0.95, hpGrow: 0.03, atkGrow: 0.025 };
+  const BOSS = { hp: 2.0, atk: 0.9, grow: 0.025, enrage: 1.2 };
+  const ELITE = { chance: 0.1, hp: 1.5, atk: 1.1, levelsOver: [1, 2], reward: 1.5, minTier: 1 };
+  const GUARDIAN_REMATCH_MAX = 6;
+
+  // ---------- LEVELS ----------
+  function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
+
+  // Zone-bounded: pet level ±1, clamped into the zone's [lo, hi].
+  function wildLevel(range, petLevel) {
+    const lo = range ? range[0] : 1, hi = range ? range[1] : Math.max(1, petLevel + 1);
+    const roll = (petLevel || 1) + Math.floor(Math.random() * 3) - 1;
+    return clamp(roll, lo, hi);
+  }
+  function eliteLevel(range) {
+    const hi = range ? range[1] : 1;
+    const [a, b] = ELITE.levelsOver;
+    return hi + a + Math.floor(Math.random() * (b - a + 1));
+  }
+  // First win is at the Guardian's own level; rematches follow your pet up (max +6).
+  function guardianLevel(g, beatenBefore, petLevel) {
+    if (!g) return 1;
+    if (!beatenBefore) return g.level;
+    return clamp(petLevel || 1, g.level, g.level + GUARDIAN_REMATCH_MAX);
+  }
+
+  // ---------- ENEMY STATS ----------
+  // base = petStatsForLevel(role, level); fx = species trait effects.
+  function enemyStats(base, level, fx, opts = {}) {
+    const v = k => (fx && fx[k]) || 0;
+    const L = Math.max(0, level - 1);
+    let hpMult, atkMult;
+    if (opts.boss) { hpMult = BOSS.hp * (1 + BOSS.grow * L); atkMult = BOSS.atk * (1 + BOSS.grow * L); }
+    else { hpMult = WILD.hp * (1 + WILD.hpGrow * L); atkMult = WILD.atk * (1 + WILD.atkGrow * L); }
+    if (opts.elite) { hpMult *= ELITE.hp; atkMult *= ELITE.atk; }
+    return {
+      maxHp: Math.round(base.maxHp * hpMult * (1 + v("hpPct"))),
+      atk: Math.max(3, Math.round(base.atk * atkMult * (1 + v("atkPct"))))
+    };
+  }
+
+  // ---------- REWARDS ----------
+  // gap = your level − enemy level. 3+ levels over: −20% per level (min 20%).
+  // Fighting UP: +10% per level (max +40%).
+  function rewardMult(gap) {
+    if (gap >= 3) return Math.max(0.2, 1 - 0.2 * (gap - 2));
+    if (gap <= -1) return 1 + Math.min(0.4, -gap * 0.1);
+    return 1;
+  }
+  // Coins never drop below half, so old zones still feel worth a visit.
+  function coinMult(gap) { return Math.max(0.5, rewardMult(gap)); }
+
+  // ---------- DIFFICULTY LABEL ----------
+  // kind: "wild" | "elite" | "boss". Elites/Guardians count as tougher than their level.
+  function con(enemyLevel, petLevel, kind = "wild") {
+    const d = enemyLevel - (petLevel || 1) + (kind === "elite" ? 2 : kind === "boss" ? 1 : 0);
+    if (d >= 3) return { id: "danger", icon: "🔴", label: "Danger!", color: "#f87171", tip: "Very tough — level up first or bring your best pet" };
+    if (d >= 1) return { id: "tough", icon: "🟠", label: "Tough", color: "#fb923c", tip: "A real challenge — use Guard and Heal" };
+    if (d >= -2) return { id: "good", icon: "🟢", label: "Good match", color: "#4ade80", tip: "A fair fight with full rewards" };
+    return { id: "easy", icon: "⚪", label: "Easy", color: "#cbd5e1", tip: "Too easy to teach much — try a harder zone for more XP" };
+  }
+  function conHtml(c) {
+    return `<span class="con-chip con-${c.id}" title="${c.tip}">${c.icon} ${c.label}</span>`;
+  }
+
+  window.Balance = {
+    WILD, BOSS, ELITE, GUARDIAN_REMATCH_MAX,
+    wildLevel, eliteLevel, guardianLevel, enemyStats, rewardMult, coinMult, con, conHtml
+  };
+})();

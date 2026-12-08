@@ -79,15 +79,21 @@ window.startWildBattle = function (zoneLabel, forcedTemplate, forcedLevel, opts 
   const isNewSpecies = !acc.seenCreatures.includes(template.species) && !acc.pets.some(p => p.species === template.species);
   if (!acc.seenCreatures.includes(template.species)) acc.seenCreatures.push(template.species);
 
-  const enemyLevel = forcedLevel || Math.max(1, pet.level + Math.floor(Math.random() * 3) - 1);
+  const enemyLevel = forcedLevel || (window.Balance ? Balance.wildLevel(null, pet.level) : Math.max(1, pet.level + Math.floor(Math.random() * 3) - 1));
   const base = petStatsForLevel(template.role, enemyLevel);
   // Guardians (zone bosses): much tougher, can't be captured, and get angry at half HP.
   const boss = Boolean(opts.boss);
+  // Elite wilds (Phase 6): rare, above the zone's level, tougher, better rewards.
+  const elite = !boss && Boolean(opts.elite);
   // Wild creatures and Guardians use their species trait too.
   const efx = window.PetMastery ? PetMastery.enemyEffects(template) : {};
   const ev = k => efx[k] || 0;
-  const enemyMaxHp = Math.round(base.maxHp * (boss ? 2.4 : 0.8) * (1 + ev("hpPct")));
+  const es = window.Balance
+    ? Balance.enemyStats(base, enemyLevel, efx, { boss, elite })
+    : { maxHp: Math.round(base.maxHp * (boss ? 2.4 : 0.8) * (1 + ev("hpPct"))), atk: Math.max(3, Math.round(base.atk * (boss ? 0.82 : 0.7) * (1 + ev("atkPct")))) };
+  const enemyMaxHp = es.maxHp;
   const player = computePlayerCombatStats(char, pet, acc);
+  const conInfo = window.Balance ? Balance.con(enemyLevel, pet.level, boss ? "boss" : elite ? "elite" : "wild") : null;
 
   activeBattle = {
     zoneLabel,
@@ -99,7 +105,10 @@ window.startWildBattle = function (zoneLabel, forcedTemplate, forcedLevel, opts 
     isNewSpecies,
     enemyMaxHp,
     enemyHp: enemyMaxHp,
-    enemyAtk: Math.max(3, Math.round(base.atk * (boss ? 0.82 : 0.7) * (1 + ev("atkPct")))),
+    enemyAtk: es.atk,
+    elite,
+    con: conInfo,
+    rematch: Boolean(opts.rematch),
     enemyFx: {
       dodge: Math.min(0.3, ev("dodge")),
       reflect: Math.min(0.3, ev("reflectPct")),
@@ -119,8 +128,8 @@ window.startWildBattle = function (zoneLabel, forcedTemplate, forcedLevel, opts 
     busy: false,
     over: false,
     log: boss
-      ? `👑 The Guardian ${template.species} (Lvl ${enemyLevel}) rises to face you! Guardians can't be captured — use Heavy Strike, Heal and Guard wisely!`
-      : `${isNewSpecies ? "✨ NEW SPECIES! " : ""}A wild Lvl ${enemyLevel} ${template.species} appeared in ${zoneLabel}! Weaken it below 50% HP to try a capture.`
+      ? `👑 The Guardian ${template.species} (Lvl ${enemyLevel}) rises to face you!${opts.rematch && enemyLevel > (opts.baseLevel || enemyLevel) ? " It has grown stronger to match your pet!" : ""} Guardians can't be captured — use Heavy Strike, Heal and Guard wisely!`
+      : `${isNewSpecies ? "✨ NEW SPECIES! " : ""}${elite ? "⭐ An ELITE " : "A wild "}Lvl ${enemyLevel} ${template.species} appeared in ${zoneLabel}!${elite ? " Elites hit hard but drop extra loot." : ""} Weaken it below 50% HP to try a capture.`
   };
 
   saveState();
@@ -202,8 +211,8 @@ function renderBattleModal() {
     <div id="battle-enemy-sprite" class="battle-sprite">${safeArtHtml(b.enemyArt, b.enemyName, b.template.species)}</div>
     <div>
       <h3>${escapeHtml(b.enemyName)}</h3>
-      <p>${b.boss ? `👑 Guardian Lvl ${b.enemyLevel}${b.enraged ? " • 😡 Enraged" : ""}` : `Wild Lvl ${b.enemyLevel}`} • ${b.enemyRole}${b.boss ? "" : speciesTag}</p>
-      <p class="battle-traits">${traitChip(b.template.species, b.template.role)}</p>
+      <p>${b.boss ? `👑 Guardian Lvl ${b.enemyLevel}${b.enraged ? " • 😡 Enraged" : ""}` : `${b.elite ? "⭐ Elite" : "Wild"} Lvl ${b.enemyLevel}`} • ${b.enemyRole}${b.boss ? "" : speciesTag}</p>
+      <p class="battle-traits">${traitChip(b.template.species, b.template.role)}${b.con && window.Balance ? Balance.conHtml(b.con) : ""}</p>
       <div class="hp-bar-wrap"><div class="hp-bar enemy-hp" style="width:${ePct}%"></div></div>
       <small>HP: ${Math.max(0, b.enemyHp)} / ${b.enemyMaxHp}</small>
     </div>`;
@@ -269,13 +278,13 @@ window.playerBattleAction = function (type, isAi = false) {
     acc.captureOrbs -= 1;
     b.busy = true;
     triggerCombatAnimation(playerSprite(), "anim-lunge-player", "🔮", "shield");
-    const chance = Math.min(0.95, 0.45 + (1 - hpRatio) * 0.45 + (b.isNewSpecies ? 0.12 : 0) + p.captureBonus);
+    const chance = Math.min(0.95, 0.45 + (1 - hpRatio) * 0.45 + (b.isNewSpecies ? 0.12 : 0) + p.captureBonus - (b.elite ? 0.15 : 0));
     if (Math.random() < chance) {
       const captured = createPet(b.template, acc.id, b.enemyLevel);
       acc.pets.push(captured);
       b.over = true;
-      const reward = Progression.battleVictory(acc, { name: b.enemyName, level: b.enemyLevel, boss: false });
-      b.log = `🎉 Captured ${b.enemyName}! It joined your Pet Sanctuary. +${reward.coins} coins, +${reward.xp} XP.`;
+      const reward = Progression.battleVictory(acc, { name: b.enemyName, level: b.enemyLevel, boss: false, elite: b.elite });
+      b.log = `🎉 Captured ${b.enemyName}! It joined your Pet Sanctuary. +${reward.coins} coins, +${reward.xp} XP.${reward.note ? ` ${reward.note}` : ""}`;
       renderBattleModal();
       return finishBattleAfterDelay("captured");
     }
@@ -352,8 +361,9 @@ window.playerBattleAction = function (type, isAi = false) {
 
 function winBattle(b, acc) {
   b.over = true;
-  const reward = Progression.battleVictory(acc, { name: b.enemyName, level: b.enemyLevel, boss: b.boss });
+  const reward = Progression.battleVictory(acc, { name: b.enemyName, level: b.enemyLevel, boss: b.boss, elite: b.elite });
   b.log += b.boss ? ` 👑 The Guardian is defeated! +${reward.coins} Pet Coins & +${reward.xp} XP!` : ` Victory! +${reward.coins} Pet Coins & +${reward.xp} XP!`;
+  if (reward.note) b.log += ` ${reward.note}`;
   renderBattleModal();
   finishBattleAfterDelay("won");
 }
@@ -411,7 +421,7 @@ function enemyTurn(pet) {
 
     if (b.boss && !b.enraged && b.enemyHp > 0 && b.enemyHp / b.enemyMaxHp <= 0.5) {
       b.enraged = true;
-      b.enemyAtk = Math.round(b.enemyAtk * 1.25);
+      b.enemyAtk = Math.round(b.enemyAtk * (window.Balance ? Balance.BOSS.enrage : 1.25));
       b.log += ` 😡 ${b.enemyName} is ENRAGED — its attacks get stronger!`;
     }
 
